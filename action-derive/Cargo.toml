@@ -1,0 +1,33 @@
+[package]
+name = "action-derive"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1.0"
+quote = "1.0"
+syn = { version = "2.0", features = ["full"] }
+
+[features]
+# The generated execution impls (ActionExec and the enum execution entries)
+# are gated on the CONSUMING crate's `execute` feature, mirroring base's
+# feature. This crate defines the same feature so its own integration tests
+# can compile the execution paths against the mock crates in tests/.
+execute = []
+
+[dev-dependencies]
+action-derive-test-sys = { path = "tests/sys" }
+action-derive-test-field = { path = "tests/field" }
+# The mock base always carries its `execute` feature so the trait exists for
+# the feature-on runs; the generated impls are gated on THIS crate's feature.
+action-derive-test-base = { path = "tests/base", features = ["execute"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+# The two negative compile tests are gated on cfg names cargo cannot know
+# (they fire only under an explicit --cfg invocation from the test runner
+# documented in the files); declare them so the build stays warning-free.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(neg_grammar_test)', 'cfg(dup_kind_test)', 'cfg(neg_manifest_test)'] }

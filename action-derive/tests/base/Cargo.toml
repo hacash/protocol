@@ -1,0 +1,18 @@
+[package]
+name = "action-derive-test-base"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+action-derive-test-sys = { path = "../sys" }
+action-derive-test-field = { path = "../field" }
+
+[features]
+execute = []
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lib]
+name = "base"

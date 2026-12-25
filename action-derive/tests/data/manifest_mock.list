@@ -1,0 +1,24 @@
+# Mock central list for the manifest-macro tests (baseline_types_from_manifest!).
+# Resolved against this crate's CARGO_MANIFEST_DIR (action-derive/), NOT the
+# cwd — that is the resolution the real leaves get (D2).
+
+# sdk mode drops this annotated CALL_ONLY action; node mode keeps it.
+action Syscall = mock_actions::Syscall scope = CALL_ONLY
+
+# A cross-layer exec binding with a non-CALL_ONLY scope: sdk mode KEEPS the
+# type as a codec-only variant (only the exec binding is absent; no exec
+# impls exist in sdk mode). Node mode adds the exec arm.
+fn Minted = mock_actions::Minted exec = mock_actions::exec_minted scope = TOP_ONLY
+
+# sdk mode drops this annotated CALL_ONLY action; node mode keeps it.
+fn HostOnly = mock_actions::HostOnly exec = mock_actions::exec_host_only scope = CALL_ONLY
+
+# kept in both modes; the exact-scope assertion must hold (scope = TOP on the type).
+# The variant name MAY differ from the type name (NAME still reads from the type).
+action SendPay = mock_actions::Pay scope = TOP
+
+# kept in both modes WITHOUT an annotation: the not-CALL_ONLY assertion must hold.
+action Quiet = mock_actions::Quiet
+
+# containers: both modes generate them.
+ast AstSelect

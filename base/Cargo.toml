@@ -1,0 +1,19 @@
+[package]
+name = "base"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# Execution surface (dispatcher, action exec table, judge_hooks). Wire-only
+# consumers (sdk graph) resolve with this OFF.
+execute = []
+test-context = []
+
+[dependencies]
+sys = { path = "../sys" }
+field = { path = "../field" }
+vmwire = { path = "../vmwire" }
+
+[dev-dependencies]
+# Byte-compat golden fixtures (tx vectors, genesis block, wire amounts).
+fixtures = { path = "../fixtures" }

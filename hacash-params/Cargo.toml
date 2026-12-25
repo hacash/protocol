@@ -1,0 +1,10 @@
+[package]
+name = "hacash-params"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sys = { path = "../sys" }
+field = { path = "../field" }
+base = { path = "../base" }
+protocol = { path = "../protocol" }

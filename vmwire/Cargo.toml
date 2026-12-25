@@ -1,0 +1,13 @@
+[package]
+name = "vmwire"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sha2 = "0.10"
+sha3 = "0.10"
+ripemd = "0.1"
+blake2 = "0.10.6"
+tiny-keccak = { version = "2.0.2", features = ["keccak"] }
+sys = { path = "../sys" }
+field = { path = "../field" }

@@ -1,0 +1,26 @@
+[package]
+name = "field"
+version.workspace = true
+edition.workspace = true
+
+#
+[features]
+default = []
+# Amount's big-integer path is the single base-256 byte-array core
+# (types/amount_base256.rs). num-bigint is not a production dependency: it
+# stays as a dev-dependency test oracle that cross-checks the base-256 core
+# against the reference implementation (drift guard).
+
+[dependencies]
+sys = { path = "../sys" }
+hacash-field = { path = "../../base/field" }
+hex = "0.4"
+base58check = "0.1"
+
+[dev-dependencies]
+base64 = "0.22"
+# BigUint/BigInt oracle for the amount equivalence tests (cfg(test) in
+# amount.rs / amount_base256.rs): as dev-dependencies they do not enter any
+# production or wasm compile graph
+num-bigint = "0.4"
+num-traits = "0.2"

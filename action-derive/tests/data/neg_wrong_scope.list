@@ -1,0 +1,2 @@
+# Wrong annotation: the type is scope TOP, the list says TOP_ONLY.
+action Bad = crate::ActuallyTop scope = TOP_ONLY

@@ -1,0 +1,30 @@
+[package]
+name = "protocol"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = []
+# Execution surface for the protocol actions. The SDK graph must resolve
+# with this feature OFF; the dev chain and the full node turn it on.
+execute = ["base/execute"]
+# Reserved for live AddrOrPtr decode. Off by default. Enabling it does not
+# port the codec and does not change demo action bytes.
+mainnet_wire = []
+
+[dependencies]
+sys = { path = "../sys" }
+field = { path = "../field" }
+vmwire = { path = "../vmwire" }
+base = { path = "../base" }
+# Proc-macro usage: the `#[action(...)]` attribute on the baseline action
+# types. (The `base::action` re-export of contract 1 has not landed; the
+# attribute is addressed directly. The `baseline_types!` list macro is a
+# dev-dependency: the central list is a LEAF artifact, exercised in this
+# crate's tests over these types.)
+action-derive = { path = "../action-derive" }
+
+[dev-dependencies]
+base = { path = "../base", features = ["test-context"] }
+action-derive = { path = "../action-derive" }
+fixtures = { path = "../fixtures" }

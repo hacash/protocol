@@ -1,0 +1,16 @@
+[package]
+name = "sdk"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+sys = { path = "../sys" }
+field = { path = "../field" }
+base = { path = "../base" }
+protocol = { path = "../protocol" }
+
+[dev-dependencies]
+fixtures = { path = "../fixtures" }
