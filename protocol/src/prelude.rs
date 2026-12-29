@@ -217,19 +217,7 @@ impl TxSign for DefaultPreludeTx {
 
 #[cfg(feature = "execute")]
 impl TxExec for DefaultPreludeTx {
-    /// Old `impl TransactionExecute for DefaultPreludeTx`: credit the reward
-    /// to the address. No fee, no actions, no gas.
-    ///
-    /// E-I1 layout migration: the old chain credited the prelude reward
-    /// through `hac_add` — the composite `0x0B ‖ address` record — so a
-    /// positive reward rides `base::corestate::hac_add`. A zero reward is a no-op: the dev
-    /// leaves produce zero-reward preludes every block (the reward was
-    /// credited once at genesis), and a zero credit is value-identical to
-    /// skipping it.
     fn execute(&self, ledger: &mut dyn Ledger) -> Rerr {
-        if self.reward.is_positive() {
-            base::corestate::hac_add(ledger.layer(), &self.address, &self.reward)?;
-        }
-        Ok(())
+        crate::exec::execute_prelude_default(self, ledger)
     }
 }

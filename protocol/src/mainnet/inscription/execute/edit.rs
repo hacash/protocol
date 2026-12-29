@@ -6,7 +6,7 @@ use super::{
     load_diamond_owner_for_inscription_index, record_inscription_burn, HacdInscEdit,
 };
 use crate::mainnet::params::InscriptionRules;
-use crate::mainnet::state::{hac_sub, MintState};
+use crate::mainnet::state::MintState;
 use base::{ActOut, ActionExec, Ledger};
 use field::BlockHeight;
 use sys::{Rerr, Ret};
@@ -56,7 +56,7 @@ fn diamond_inscription_edit(this: &HacdInscEdit, ctx: &mut dyn Ledger) -> Rerr {
         add_dia_insc_u8(&mut state, |t| &mut t.dia_insc_edit, 1, "dia_insc_edit")?;
     }
     if pfee.is_positive() {
-        hac_sub(ctx, &main_addr, pfee)?;
+        base::corestate::hac_protocol_burn(ctx.layer(), &main_addr, pfee)?;
     }
     record_inscription_burn(ctx, main_addr, pfee, 34);
     if ctx

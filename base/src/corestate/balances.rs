@@ -56,6 +56,7 @@ fn update_hac(
 fn do_hac_add(state: &mut CoreState, addr: &Address, amt: &Amount) -> Ret<()> {
     update_hac(state, addr, |old| old.add_owned_u128(amt))?;
     if blackhole_engulf(state, addr)? {
+        super::HacReconciliation::credit(state.0, amt, |r| &mut r.blackhole_burn)?;
         total_record_blackhole_hac(state, amt)?;
     }
     Ok(())
@@ -98,6 +99,41 @@ pub fn hac_add(layer: &mut dyn StateLayer, addr: &Address, amt: &Amount) -> Ret<
     let mut state = CoreState::wrap(layer);
     do_hac_add(&mut state, addr, amt)?;
     Ok(vec![])
+}
+
+/// Credit scheduled rewards or aggregate block fees. The returned loss is
+/// solely precision burn. A blackhole receiver burns the gross credit once.
+pub fn hac_miner_credit(layer: &mut dyn StateLayer, addr: &Address, amt: &Amount) -> Ret<Amount> {
+    check_amount_is_positive(amt)?;
+    let mut state = CoreState::wrap(layer);
+    if *addr == super::BLACKHOLE_ADDR {
+        check_supported_address(state.0.decode_context(), addr)?;
+        blackhole_engulf(&mut state, addr)?;
+        super::HacReconciliation::credit(state.0, amt, |r| &mut r.blackhole_burn)?;
+        total_record_blackhole_hac(&mut state, amt)?;
+        return Ok(Amount::zero());
+    }
+    let mut loss = Amount::zero();
+    update_hac(&mut state, addr, |old| {
+        let gross = old.add_exact(amt)?;
+        if gross.size() <= Amount::AMOUNT_STORE_MAX_SIZE {
+            return Ok(gross);
+        }
+        let stored = gross.floor_to_store()?;
+        if stored < old {
+            return Err(errf!("miner credit would reduce existing balance"));
+        }
+        loss = gross.sub_exact(&stored)?;
+        Ok(stored)
+    })?;
+    super::HacReconciliation::credit(state.0, &loss, |t| &mut t.miner_precision_burn)?;
+    Ok(loss)
+}
+
+/// Debit an explicit protocol cost and account for it on the same overlay.
+pub fn hac_protocol_burn(layer: &mut dyn StateLayer, addr: &Address, amt: &Amount) -> Ret<()> {
+    hac_sub(layer, addr, amt)?;
+    super::HacReconciliation::record_protocol_burn(layer, amt)
 }
 
 pub fn hac_sub(layer: &mut dyn StateLayer, addr: &Address, amt: &Amount) -> Ret<Vec<u8>> {

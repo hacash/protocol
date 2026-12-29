@@ -25,7 +25,6 @@ pub use admission::precheck_tx;
 pub use gas::tx_gas_initialize;
 pub use rules::{TxRuleContext, TxRules};
 
-use base::corestate::hac_add;
 use base::ledger::Ledger;
 
 use field::Hash;
@@ -68,14 +67,38 @@ pub fn protocol_params(ledger: &dyn Ledger) -> Ret<ProtocolParams> {
     ledger.params().get::<ProtocolParams>()
 }
 
-/// Execute a type-0 prelude body (§8.7): credit the reward to the address
-/// (old `impl TransactionExecute for DefaultPreludeTx` — the composite
-/// `hac_add` leg, so a genesis author address that is the blackhole burns
-/// instead of accumulating). Mint's CoinbaseTx wires its own shape.
+/// Apply a gross block reward and record any resulting burn in the prelude.
+pub fn credit_block_reward(
+    ledger: &mut dyn Ledger,
+    receiver: field::Address,
+    amount: &field::Amount,
+) -> Rerr {
+    use crate::receipt::{EventData, BURN, BURN_REWARD_KIND, REWARD};
+    let loss = base::corestate::hac_miner_credit(ledger.layer(), &receiver, amount)?;
+    let features = ledger.receipt_features();
+    if features.any(REWARD) {
+        ledger.record_event(
+            EventData::Reward {
+                receiver,
+                amount: amount.clone(),
+            }
+            .into(),
+        );
+    }
+    if features.any(BURN) {
+        if let Some(burn) = EventData::miner_burn(receiver, amount, loss, BURN_REWARD_KIND) {
+            ledger.record_event(burn.into());
+        }
+    }
+    Ok(())
+}
+
 pub fn execute_prelude_default(
     t0: &crate::prelude::DefaultPreludeTx,
     ledger: &mut dyn Ledger,
 ) -> Rerr {
-    hac_add(ledger.layer(), &t0.address, &t0.reward)?;
-    Ok(())
+    if t0.reward.is_zero() {
+        return Ok(());
+    }
+    credit_block_reward(ledger, t0.address, &t0.reward)
 }

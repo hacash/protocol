@@ -17,6 +17,7 @@ pub const BURN_FEE_CREDIT_KIND: u16 = 0xffff;
 pub const BURN_REWARD_KIND: u16 = 0xfffe;
 pub const BURN_LEGACY_FEE_KIND: u16 = 0xfffd;
 pub const BURN_GAS_FEE_KIND: u16 = 0xfffc;
+pub const BURN_MINER_PRECISION_KIND: u16 = 0xfffb;
 
 pub enum CoreEvent {
     AstIf {

@@ -110,6 +110,10 @@ pub(super) fn gas_refund_on<T: base::types::TxProtocol>(
         hac_add(session.ledger_mut().layer(), &main, &refund)?;
     }
     if used_charge.is_positive() {
+        base::corestate::HacReconciliation::record_protocol_burn(
+            session.ledger_mut().layer(),
+            &used_charge,
+        )?;
         let used_238 = used_charge.to_238_u64()? as u128;
         if used_238 != 0 {
             let mut state = CoreState::wrap(session.ledger_mut().layer());

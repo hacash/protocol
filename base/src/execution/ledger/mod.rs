@@ -33,14 +33,28 @@ pub trait Ledger: TxView {
     fn emit_diagnostic_log(&mut self, topic: &str, data: &[u8]) {
         self.emit_log(topic, data)
     }
-    /// Emit a producer-specific receipt and keep the original diagnostic log.
-    fn emit_typed_log(&mut self, kind: crate::receipt::EventKind, topic: &str, data: &[u8]) {
-        self.emit_diagnostic_log(topic, data);
-        if self.receipt_features().contains(kind.selector()) {
-            self.record_event(crate::receipt::Record {
-                kind,
-                data: data.to_vec(),
-            });
+    /// Standalone contexts retain diagnostic output unless they opt out.
+    fn wants_diagnostic_logs(&self) -> bool {
+        true
+    }
+    /// The producer validates the log before delivery, independently of collection.
+    fn emit_typed_log(
+        &mut self,
+        kind: crate::receipt::EventKind,
+        topic: &str,
+        log: &dyn field::Encode,
+    ) {
+        let diagnostic = self.wants_diagnostic_logs();
+        let receipt = self.receipt_features().contains(kind.selector());
+        if !diagnostic && !receipt {
+            return;
+        }
+        let data = log.encode();
+        if diagnostic {
+            self.emit_diagnostic_log(topic, &data);
+        }
+        if receipt {
+            self.record_event(crate::receipt::Record { kind, data });
         }
     }
     /// Enabled non-consensus receipt features for this execution.

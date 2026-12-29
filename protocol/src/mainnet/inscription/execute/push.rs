@@ -6,7 +6,7 @@ use super::{
     record_inscription_burn,
 };
 use crate::mainnet::params::InscriptionRules;
-use crate::mainnet::state::{hac_sub, MintState};
+use crate::mainnet::state::MintState;
 use base::Ledger;
 use field::{Amount, BytesW1, DiamondNameListMax200};
 use sys::Rerr;
@@ -82,7 +82,7 @@ pub(in crate::mainnet::inscription) fn diamond_inscription_push(
         )?;
     }
     if pfee.is_positive() {
-        hac_sub(ctx, &main_addr, pfee)?;
+        base::corestate::hac_protocol_burn(ctx.layer(), &main_addr, pfee)?;
     }
     record_inscription_burn(ctx, main_addr, pfee, 32);
     if ctx

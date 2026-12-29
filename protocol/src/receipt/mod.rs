@@ -109,6 +109,28 @@ impl From<EventData> for Record {
 }
 
 impl EventData {
+    /// Reward and fee events report gross income. A blackhole burns that
+    /// entire credit, while a regular miner can lose only the unstoreable part.
+    pub fn miner_burn(
+        owner: Address,
+        gross: &Amount,
+        loss: Amount,
+        blackhole_kind: u16,
+    ) -> Option<Self> {
+        let (kind, amount) = if owner == base::BLACKHOLE_ADDR {
+            (blackhole_kind, gross.clone())
+        } else if loss.is_positive() {
+            (BURN_MINER_PRECISION_KIND, loss)
+        } else {
+            return None;
+        };
+        Some(Self::Burn {
+            owner,
+            asset: TransferAsset::Hac(amount),
+            kind,
+        })
+    }
+
     /// Validate a known standard schema. Unrecognized identities and
     /// versions remain opaque extensions.
     pub fn decode(event: &Event, ctx: chain_policy::DecodeContext) -> sys::Ret<Self> {

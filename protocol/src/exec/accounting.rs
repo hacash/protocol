@@ -51,10 +51,11 @@ pub(super) fn record_legacy_extra9_burn(
     fee: &Amount,
     fee_got: &Amount,
 ) -> Ret<()> {
-    let burn = fee.sub_mode_u128(fee_got)?;
+    let burn = fee.sub_exact(fee_got)?;
     if !burn.is_positive() {
         return Ok(());
     }
+    base::corestate::HacReconciliation::record_protocol_burn(ledger.layer(), &burn)?;
     let mut state = CoreState::wrap(ledger.layer());
     with_base_total(&mut state, |total| {
         total_add_amount_238(

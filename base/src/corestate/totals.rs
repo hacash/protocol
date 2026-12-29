@@ -168,9 +168,10 @@ pub fn total_record_blackhole_hac(state: &mut CoreState, amt: &Amount) -> Ret<()
         return Ok(());
     }
     with_base_total(state, |total| {
-        total_add_amount_238(
+        // A single credit can include every fee in the block.
+        total_add_u12(
             &mut total.blackhole_hac_burn_238,
-            amt,
+            amt.to_238_u128()?,
             "blackhole_hac_burn_238",
         )
     })

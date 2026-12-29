@@ -5,7 +5,7 @@ use super::{
     insc_act_out, load_diamond_for_inscription, record_inscription_burn,
     saturating_sub_dia_insc_live_diamond, HacdInscClean,
 };
-use crate::mainnet::state::{hac_sub, MintState};
+use crate::mainnet::state::MintState;
 use base::{ActOut, ActionExec, Ledger};
 use field::Amount;
 use sys::{Rerr, Ret};
@@ -52,7 +52,7 @@ fn diamond_inscription_clean(this: &HacdInscClean, ctx: &mut dyn Ledger) -> Rerr
         saturating_sub_dia_insc_live_diamond(&mut state, cleared_diamonds)?;
     }
     if pfee.is_positive() {
-        hac_sub(ctx, &main_addr, pfee)?;
+        base::corestate::hac_protocol_burn(ctx.layer(), &main_addr, pfee)?;
     }
     record_inscription_burn(ctx, main_addr, pfee, 33);
     if ctx

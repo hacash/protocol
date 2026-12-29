@@ -2,7 +2,7 @@ use super::{check_channel_id, ChannelClose, ChannelOpen};
 use sys::Ret;
 
 use super::channelview::{opening_channel, ChannelView};
-use super::interest::calculate_interest_of_height;
+use super::interest::settle_channel;
 use crate::mainnet::state::{
     balance_hac_add, balance_sat_add, hac_sub, with_mint_total, MintState,
 };
@@ -130,15 +130,14 @@ impl ActionExec for ChannelClose {
         if left_amt.is_negative() || right_amt.is_negative() {
             return Err(sys::errf!("channel distribution amount cannot be negative"));
         }
-        let locked_hac = chan
-            .left_bill
-            .balance
-            .hacash
-            .add_mode_u64(&chan.right_bill.balance.hacash)?;
-        if left_amt.add_mode_u64(right_amt)? != locked_hac {
-            return Err(sys::errf!("HAC distribution amount must match lock-in"));
-        }
-        let locked_hac_238 = locked_hac.to_238_u64()? as u128;
+        let settlement = settle_channel(
+            pending_height,
+            chan.open_height.uint(),
+            chan.interest_attribution,
+            left_amt,
+            right_amt,
+        )?;
+        let locked_hac_238 = u128::from(settlement.locked_238);
         let locked_sat = chan
             .left_bill
             .balance
@@ -157,34 +156,18 @@ impl ActionExec for ChannelClose {
             return Err(sys::errf!("BTC distribution amount must match lock-in"));
         }
 
-        let mut interest_add_238: u64 = 0;
+        base::corestate::HacReconciliation::record_interest(ctx.layer(), &settlement.interest)?;
+        let interest_add_238 = settlement.interest_238;
+        let left_paid = settlement.left_paid;
+        let right_paid = settlement.right_paid;
         let mut deposit_sat_sub: u64 = 0;
-        let mut left_paid = field::Amount::zero();
-        let mut right_paid = field::Amount::zero();
         {
             let mut state = MintState::wrap(ctx.layer());
-            if locked_hac.is_positive() {
-                let (new_left, new_right) = calculate_interest_of_height(
-                    pending_height,
-                    chan.open_height.uint(),
-                    chan.interest_attribution,
-                    left_amt,
-                    right_amt,
-                )?;
-                let new_total = new_left.add_mode_u64(&new_right)?;
-                if new_total < locked_hac {
-                    return Err(sys::errf!("interest calculation failed"));
-                }
-                let interest = new_total.sub_mode_u64(&locked_hac)?;
-                interest_add_238 = interest.to_238_u64()?;
-                if new_left.is_positive() {
-                    balance_hac_add(&mut state, left_addr, &new_left)?;
-                }
-                if new_right.is_positive() {
-                    balance_hac_add(&mut state, right_addr, &new_right)?;
-                }
-                left_paid = new_left;
-                right_paid = new_right;
+            if left_paid.is_positive() {
+                balance_hac_add(&mut state, left_addr, &left_paid)?;
+            }
+            if right_paid.is_positive() {
+                balance_hac_add(&mut state, right_addr, &right_paid)?;
             }
             if locked_sat > 0 {
                 deposit_sat_sub = locked_sat;

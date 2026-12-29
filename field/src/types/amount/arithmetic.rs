@@ -9,6 +9,66 @@ use super::drop_left_zero;
 use crate::types::amount_base256 as b256;
 
 impl Amount {
+    /// Exact nonnegative arithmetic. Only the normalized result must fit the
+    /// Amount codec (127 mantissa bytes). Unit alignment may be wider.
+    pub fn add_exact(&self, rhs: &Self) -> Ret<Self> {
+        self.add_mode_u128(rhs)
+            .or_else(|_| self.compute_wide(rhs, true))
+    }
+
+    pub fn sub_exact(&self, rhs: &Self) -> Ret<Self> {
+        self.sub_mode_u128(rhs)
+            .or_else(|_| self.compute_wide(rhs, false))
+    }
+
+    fn compute_wide(&self, rhs: &Self, add: bool) -> Ret<Self> {
+        if self.is_negative() || rhs.is_negative() {
+            return errf!("amount operands cannot be negative");
+        }
+        let mut unit = self.unit.min(rhs.unit);
+        let lhs = b256::mul_pow10_b256(&self.byte, self.unit - unit);
+        let rhs = b256::mul_pow10_b256(&rhs.byte, rhs.unit - unit);
+        let mut value = if add {
+            b256::add_b256(&lhs, &rhs)
+        } else {
+            b256::sub_b256(lhs, &rhs)?
+        };
+        while !value.is_empty() && unit < u8::MAX {
+            let (next, rem) = b256::divmod_u64_b256(&value, 10);
+            if rem != 0 {
+                break;
+            }
+            unit += 1;
+            value = next;
+        }
+        Self::from_unit_byte(unit, value)
+    }
+
+    /// Greatest nonnegative account amount <= self. Only for miner settlement.
+    pub fn floor_to_store(&self) -> Ret<Self> {
+        if self.is_negative() {
+            return errf!("cannot round a negative balance");
+        }
+        const WIDTH: usize = Amount::AMOUNT_STORE_MAX_SIZE - 2;
+        const MAX: u128 = (1u128 << (8 * WIDTH)) - 1;
+        if self.tail_len() <= WIDTH {
+            return Ok(self.clone());
+        }
+        let mut unit = self.unit;
+        let mut value = self.byte.clone();
+        while value.len() > WIDTH {
+            if unit == u8::MAX {
+                return Ok(Self::coin_u128(MAX, unit));
+            }
+            value = b256::divmod_u64_b256(&value, 10).0;
+            unit += 1;
+        }
+        // The last finer scale may hold more than the rounded quotient:
+        // MAX + 1 at that scale would otherwise round down to MAX - 5.
+        let coarse = Self::coin_u128(tail_to_u128(&value, MAX)?, unit);
+        Ok(coarse.max(Self::coin_u128(MAX, unit - 1)))
+    }
+
     pub fn add_mode_u128(&self, rhs: &Amount) -> Ret<Self> {
         Self::compute_unsigned(Cow::Borrowed(self), rhs, u128::MAX, true)
     }

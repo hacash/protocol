@@ -127,6 +127,36 @@ pub fn divmod_u64_b256(bytes: &[u8], d: u64) -> (Vec<u8>, u64) {
     (drop_left_zero_b256(&out), rem as u64)
 }
 
+pub(crate) fn add_b256(lhs: &[u8], rhs: &[u8]) -> Vec<u8> {
+    let mut out = vec![0; lhs.len().max(rhs.len()) + 1];
+    let mut a = lhs.iter().rev();
+    let mut b = rhs.iter().rev();
+    let mut carry = 0u16;
+    for digit in out.iter_mut().rev() {
+        carry += u16::from(*a.next().unwrap_or(&0)) + u16::from(*b.next().unwrap_or(&0));
+        *digit = carry as u8;
+        carry >>= 8;
+    }
+    drop_left_zero_b256(&out)
+}
+
+/// Exact unsigned difference at a common unit. The inputs may be wider than
+/// a machine integer before the channel's compounding scale is removed.
+pub fn sub_b256(mut lhs: Vec<u8>, rhs: &[u8]) -> Ret<Vec<u8>> {
+    if cmp_b256(&lhs, rhs) == Ordering::Less {
+        return errf!("unsigned mantissa subtraction underflow");
+    }
+    let mut rhs = rhs.iter().rev().copied();
+    let mut borrow = false;
+    for digit in lhs.iter_mut().rev() {
+        let (value, b1) = digit.overflowing_sub(rhs.next().unwrap_or(0));
+        let (value, b2) = value.overflowing_sub(u8::from(borrow));
+        *digit = value;
+        borrow = b1 || b2;
+    }
+    Ok(drop_left_zero_b256(&lhs))
+}
+
 fn mul10_in_place(bytes: &mut Vec<u8>) {
     // Big-endian: carry from the low byte (end) toward the high byte
     let mut carry = 0u16;

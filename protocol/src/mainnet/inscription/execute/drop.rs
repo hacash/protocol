@@ -6,7 +6,7 @@ use super::{
     record_inscription_burn, saturating_sub_dia_insc_live_diamond, HacdInscDrop,
 };
 use crate::mainnet::params::InscriptionRules;
-use crate::mainnet::state::{hac_sub, MintState};
+use crate::mainnet::state::MintState;
 use base::{ActOut, ActionExec, Ledger};
 use field::BlockHeight;
 use sys::{Rerr, Ret};
@@ -53,7 +53,7 @@ fn diamond_inscription_drop(this: &HacdInscDrop, ctx: &mut dyn Ledger) -> Rerr {
         }
     }
     if pfee.is_positive() {
-        hac_sub(ctx, &main_addr, pfee)?;
+        base::corestate::hac_protocol_burn(ctx.layer(), &main_addr, pfee)?;
     }
     record_inscription_burn(ctx, main_addr, pfee, 36);
     if ctx

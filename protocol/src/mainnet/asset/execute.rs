@@ -8,7 +8,7 @@ use field::Encode;
 use sys::Ret;
 
 use crate::mainnet::params::AssetRules;
-use crate::mainnet::state::{hac_sub, with_mint_total, MintState};
+use crate::mainnet::state::{with_mint_total, MintState};
 use crate::params::RewardTable;
 use base::corestate::{total_add_amount_238, total_add_u8};
 
@@ -85,7 +85,7 @@ fn execute_asset_create(
     }
 
     let main_addr = ctx.env().tx.main;
-    hac_sub(ctx, &main_addr, protocol_cost)?;
+    base::corestate::hac_protocol_burn(ctx.layer(), &main_addr, protocol_cost)?;
 
     let mut state = MintState::wrap(ctx.layer());
     if !fast_sync && state.read().asset(&metadata.serial)?.is_some() {

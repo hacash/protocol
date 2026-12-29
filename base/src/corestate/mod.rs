@@ -10,11 +10,13 @@ pub use write::CoreState;
 mod balances;
 mod diamonds;
 mod keys;
+mod reconciliation;
 mod totals;
+pub use reconciliation::HacReconciliation;
 
 pub use balances::{
-    asset_add, asset_check, asset_sub, asset_transfer, hac_add, hac_check, hac_sub, hac_transfer,
-    sat_add, sat_check, sat_sub, sat_transfer,
+    asset_add, asset_check, asset_sub, asset_transfer, hac_add, hac_check, hac_miner_credit,
+    hac_protocol_burn, hac_sub, hac_transfer, sat_add, sat_check, sat_sub, sat_transfer,
 };
 pub use diamonds::{
     check_diamond_status, check_diamonds_ownership, diamond_owned_append, diamond_owned_move,
