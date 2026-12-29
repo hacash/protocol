@@ -25,9 +25,12 @@ impl Encode for AssetAmt {
     }
 }
 
-impl Decode for AssetAmt {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut reader = Reader::new(buf);
+impl<C: Copy> Decode<C> for AssetAmt {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let mut reader = Reader::new(buf, ());
         let serial: Fold64 = reader.read()?;
         let amount: Fold64 = reader.read()?;
         let asset = Self { serial, amount }.checked()?;

@@ -4,18 +4,20 @@ version.workspace = true
 edition.workspace = true
 
 [features]
+default = ["accounts"]
+accounts = ["dep:sha2", "dep:ripemd", "dep:libsecp256k1", "dep:base58check", "dep:hex"]
 # Optional: embed libsecp256k1 precomputed tables (~1MB in the binary) so the
 # first sign/verify has no init cost. Workspace members leave this off — native
 # binaries and the SDK both compute the tables once on first use (`OnceLock`).
-secp-static-context = ["libsecp256k1/static-context"]
+secp-static-context = ["accounts", "libsecp256k1/static-context"]
 
 [dependencies]
 hacash-sys = { path = "../../base/sys" }
 # Account/pubkey hashing.
-sha2 = "0.10"
-ripemd = "0.1"
+sha2 = { version = "0.10", optional = true }
+ripemd = { version = "0.1", optional = true }
 # secp256k1 signing/verification (RFC6979 nonces need the hmac feature).
-libsecp256k1 = { version = "0.7.2", features = ["hmac"], default-features = false }
+libsecp256k1 = { optional = true, version = "0.7.2", features = ["hmac"], default-features = false }
 # Address and byte-string helpers used by the account module.
-base58check = "0.1"
-hex = "0.4"
+base58check = { version = "0.1", optional = true }
+hex = { version = "0.4", optional = true }

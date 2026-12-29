@@ -6,32 +6,10 @@ version = 4
 name = "action-derive"
 version = "0.1.0"
 dependencies = [
- "action-derive-test-base",
- "action-derive-test-field",
- "action-derive-test-sys",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "action-derive-test-base"
-version = "0.1.0"
-dependencies = [
- "action-derive-test-field",
- "action-derive-test-sys",
-]
-
-[[package]]
-name = "action-derive-test-field"
-version = "0.1.0"
-dependencies = [
- "action-derive-test-sys",
-]
-
-[[package]]
-name = "action-derive-test-sys"
-version = "0.1.0"
 
 [[package]]
 name = "arrayref"
@@ -40,19 +18,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a2e8124351fda1ef8aaaa3bbd7ebbcb486bbcd4225aca0aa0d84bb2db8fecb"
 
 [[package]]
-name = "autocfg"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
-
-[[package]]
 name = "base"
 version = "0.1.0"
 dependencies = [
+ "chain-policy",
  "field",
- "fixtures",
  "sys",
- "vmwire",
 ]
 
 [[package]]
@@ -76,15 +47,6 @@ name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
-
-[[package]]
-name = "blake2"
-version = "0.10.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
-dependencies = [
- "digest 0.10.7",
-]
 
 [[package]]
 name = "block-buffer"
@@ -142,6 +104,14 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "chain-policy"
+version = "0.1.0"
+dependencies = [
+ "field",
+ "hacash-sys",
+]
 
 [[package]]
 name = "cpufeatures"
@@ -204,7 +174,6 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer 0.10.4",
  "crypto-common",
- "subtle",
 ]
 
 [[package]]
@@ -218,11 +187,10 @@ name = "field"
 version = "0.1.0"
 dependencies = [
  "base58check",
- "base64",
+ "field-derive",
  "hacash-field",
+ "hacash-sys",
  "hex",
- "num-bigint",
- "num-traits",
  "sys",
 ]
 
@@ -266,16 +234,6 @@ dependencies = [
  "field-derive",
  "hacash-sys",
  "hex",
-]
-
-[[package]]
-name = "hacash-params"
-version = "0.1.0"
-dependencies = [
- "base",
- "field",
- "protocol",
- "sys",
 ]
 
 [[package]]
@@ -379,34 +337,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "num-bigint"
-version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
-dependencies = [
- "num-integer",
- "num-traits",
-]
-
-[[package]]
-name = "num-integer"
-version = "0.1.47"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "num-traits"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
-dependencies = [
- "autocfg",
-]
-
-[[package]]
 name = "opaque-debug"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -433,10 +363,9 @@ version = "0.1.0"
 dependencies = [
  "action-derive",
  "base",
+ "chain-policy",
  "field",
- "fixtures",
  "sys",
- "vmwire",
 ]
 
 [[package]]
@@ -470,17 +399,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd124222d17ad93a644ed9d011a40f4fb64aa54275c08cc216524a9ea82fb09f"
 dependencies = [
  "digest 0.10.7",
-]
-
-[[package]]
-name = "sdk"
-version = "0.1.0"
-dependencies = [
- "base",
- "field",
- "fixtures",
- "protocol",
- "sys",
 ]
 
 [[package]]
@@ -600,15 +518,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tiny-keccak"
-version = "2.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c9d3793400a45f954c52e73d068316d76b6f4e36977e3fcebb13a2721e80237"
-dependencies = [
- "crunchy",
-]
-
-[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -625,16 +534,3 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vmwire"
-version = "0.1.0"
-dependencies = [
- "blake2",
- "field",
- "ripemd",
- "sha2 0.10.9",
- "sha3",
- "sys",
- "tiny-keccak",
-]

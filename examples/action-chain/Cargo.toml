@@ -1,0 +1,20 @@
+[package]
+name = "action-chain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Resolve this consumer independently from the protocol workspace.
+[workspace]
+resolver = "2"
+
+[features]
+default = []
+execute = ["protocol/execute"]
+run = ["execute"]
+
+[dependencies]
+protocol = { path = "../../protocol", default-features = false }
+base = { path = "../../base" }
+field = { path = "../../field" }
+sys = { path = "../../sys" }

@@ -51,9 +51,12 @@ impl Encode for SatoshiAuto {
     }
 }
 
-impl Decode for SatoshiAuto {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let (value, used) = Fold64::decode(buf)?;
+impl<C: Copy> Decode<C> for SatoshiAuto {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let (value, used) = Fold64::decode(buf, ())?;
         Ok((Self::from_fold64(value)?, used))
     }
 }

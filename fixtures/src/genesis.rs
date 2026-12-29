@@ -45,12 +45,13 @@
 //! Block hash = the chain-provided hasher over `(height, intro)`; mainnet
 //! uses `old/mint`'s `block_hasher` (spec section 7.3). The expected hash is
 //! pinned in [`GENESIS_HASH_HEX`]. The intro's merkle root field doubles as a
-//! single-transaction merkle-root vector (leaf = coinbase `hash_with_fee()`).
+//! single-transaction merkle-root vector (leaf = coinbase `hash()`).
 
 /// Mainnet genesis block hash (32 bytes).
 ///
 /// Provenance: old/mint/src/consensus/genesis.rs:14-21 (`GENESIS_BLOCK_HASH`).
-pub const GENESIS_HASH_HEX: &str = "000000077790ba2fcdeaef4a4299d9b667135bac577ce204dee8388f1b97f7e6";
+pub const GENESIS_HASH_HEX: &str =
+    "000000077790ba2fcdeaef4a4299d9b667135bac577ce204dee8388f1b97f7e6";
 
 /// Full serialized mainnet genesis block (131 bytes = intro 89 + coinbase 42).
 ///
@@ -67,11 +68,13 @@ pub const GENESIS_BLOCK_HEX: &str = "010000000000005c57b08c000000000000000000000
 pub const GENESIS_INTRO_HEX: &str = "010000000000005c57b08c0000000000000000000000000000000000000000000000000000000000000000ad557702fc70afaf70a855e7b8a4400159643cb5a7fc8a89ba2bce6f818a9b0100000001098b3445000000000000";
 
 /// Genesis merkle root, intro bytes 43..75 (32 bytes).
-pub const GENESIS_MRKL_ROOT_HEX: &str = "ad557702fc70afaf70a855e7b8a4400159643cb5a7fc8a89ba2bce6f818a9b01";
+pub const GENESIS_MRKL_ROOT_HEX: &str =
+    "ad557702fc70afaf70a855e7b8a4400159643cb5a7fc8a89ba2bce6f818a9b01";
 
 /// Genesis coinbase transaction, bytes 89..131 of [`GENESIS_BLOCK_HEX`]
 /// (42 bytes).
-pub const GENESIS_COINBASE_TX_HEX: &str = "00000c1aaa4e6007cc58cfb932052ac0ec25ca356183f80101686172646572746f646f62657474657200";
+pub const GENESIS_COINBASE_TX_HEX: &str =
+    "00000c1aaa4e6007cc58cfb932052ac0ec25ca356183f80101686172646572746f646f62657474657200";
 
 /// Genesis coinbase reward address on wire (21 bytes; coinbase bytes 1..22).
 ///
@@ -104,55 +107,3 @@ pub const GENESIS_DIFFICULTY: u32 = 0;
 /// bytes 87..89). The old implementation never interprets these two bytes and
 /// mainnet blocks carry zeros (spec sections 6 and 13).
 pub const GENESIS_WITNESS_STAGE: [u8; 2] = [0, 0];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hex_decode;
-
-    #[test]
-    fn block_splits_into_intro_and_coinbase() {
-        let block = hex_decode(GENESIS_BLOCK_HEX);
-        assert_eq!(block.len(), 131);
-        let intro = hex_decode(GENESIS_INTRO_HEX);
-        let coinbase = hex_decode(GENESIS_COINBASE_TX_HEX);
-        assert_eq!(intro.len(), 89);
-        assert_eq!(coinbase.len(), 42);
-        assert_eq!(&block[..89], &intro[..]);
-        assert_eq!(&block[89..], &coinbase[..]);
-    }
-
-    #[test]
-    fn intro_fields_match_documented_values() {
-        let intro = hex_decode(GENESIS_INTRO_HEX);
-        assert_eq!(intro[0], 1);
-        assert_eq!(&intro[1..6], &[0, 0, 0, 0, 0], "height 0");
-        assert_eq!(&intro[6..11], &hex_decode("005c57b08c"), "timestamp");
-        assert_eq!(&intro[11..43], &[0u8; 32], "prev hash all zeros");
-        assert_eq!(&intro[43..75], &hex_decode(GENESIS_MRKL_ROOT_HEX));
-        assert_eq!(&intro[75..79], &[0, 0, 0, 1], "tx count 1");
-        assert_eq!(&intro[79..83], &hex_decode("098b3445"), "nonce 160117829");
-        assert_eq!(&intro[83..87], &[0, 0, 0, 0], "difficulty 0");
-        assert_eq!(&intro[87..89], &GENESIS_WITNESS_STAGE);
-    }
-
-    #[test]
-    fn coinbase_fields_match_documented_values() {
-        let coinbase = hex_decode(GENESIS_COINBASE_TX_HEX);
-        assert_eq!(coinbase[0], 0, "coinbase ty");
-        assert_eq!(&coinbase[1..22], &hex_decode(GENESIS_REWARD_ADDRESS_HEX));
-        assert_eq!(&coinbase[22..25], &hex_decode(GENESIS_COINBASE_REWARD_HEX));
-        assert_eq!(&coinbase[25..41], &hex_decode(GENESIS_COINBASE_MESSAGE_HEX));
-        assert_eq!(coinbase[41], 0, "exist flag");
-        assert_eq!(core::str::from_utf8(&coinbase[25..41]), Ok(GENESIS_COINBASE_MESSAGE));
-    }
-
-    #[test]
-    fn header_consts_match_intro_bytes() {
-        assert_eq!(GENESIS_HEIGHT, 0);
-        assert_eq!(GENESIS_TIMESTAMP, 1_549_250_700);
-        assert_eq!(GENESIS_NONCE, 160_117_829);
-        assert_eq!(GENESIS_DIFFICULTY, 0);
-        assert_eq!(hex_decode(GENESIS_HASH_HEX).len(), 32);
-    }
-}

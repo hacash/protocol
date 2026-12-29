@@ -64,9 +64,12 @@ impl Encode for ChallengePeriodDataOptional {
     }
 }
 
-impl Decode for ChallengePeriodDataOptional {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut r = Reader::new(buf);
+impl<C: Copy> Decode<C> for ChallengePeriodDataOptional {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let mut r = Reader::new(buf, ());
         let exist: Bool = r.read()?;
         let challenge = if exist.is_true() {
             Some(r.read()?)
@@ -118,9 +121,12 @@ impl Encode for ClosedDistributionDataOptional {
     }
 }
 
-impl Decode for ClosedDistributionDataOptional {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut r = Reader::new(buf);
+impl<C: Copy> Decode<C> for ClosedDistributionDataOptional {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let mut r = Reader::new(buf, ());
         let exist: Bool = r.read()?;
         let closed_distribution = if exist.is_true() {
             Some(r.read()?)
@@ -210,9 +216,13 @@ impl Encode for ChannelSto {
     }
 }
 
-impl Decode for ChannelSto {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut r = Reader::new(buf);
+impl<C: crate::Admission> Decode<C> for ChannelSto {
+    fn validate(&self, ctx: C) -> Ret<()> {
+        self.left_bill.validate(ctx)?;
+        self.right_bill.validate(ctx)
+    }
+    fn decode(buf: &[u8], ctx: C) -> Ret<(Self, usize)> {
+        let mut r = Reader::new(buf, ctx);
         let status: Uint1 = r.read()?;
         let reuse_version: Uint4 = r.read()?;
         let open_height: BlockHeight = r.read()?;

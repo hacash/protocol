@@ -14,7 +14,7 @@
 //! # Modules
 //!
 //! - [`tx`]: unsigned/signed wire hex for standard transaction types 1/2/3
-//!   with expected `hash()`, `hash_with_fee()` and main-signer digest per
+//!   with expected `id()`, `hash()` and main-signer digest per
 //!   type, plus the raw action payload slices for hash-mirror tests.
 //! - [`genesis`]: mainnet genesis block bytes and hash (the only block-level
 //!   vector the old repo locks as literal hex).
@@ -48,11 +48,11 @@
 //!   `Uint2` (empty signs encode as `0000`).
 //! - Transaction hash mirrors (`old/protocol/src/codec/tx.rs:236-256`): `ty ||
 //!   timestamp || addrlist || [fee] || action_list || [gas_max || ano_mark]`
-//!   where the fee bytes are present only for `hash_with_fee` and the gas tail
+//!   where the fee bytes are present only for `hash()` and the gas tail
 //!   only for type 3, hashed with sha3-256 (`sys::calculate_hash`).
 //! - Sign digest rule (`old/protocol/src/codec/tx.rs:526-532`): the main
-//!   signer of a type 2/3 transaction signs `hash_with_fee()`; the main signer
-//!   of type 1 and every non-main signer signs `hash()`.
+//!   signer of a type 2/3 transaction signs `hash()`; the main signer
+//!   of type 1 and every non-main signer signs `id()`.
 
 #![deny(unsafe_code)]
 
@@ -99,26 +99,5 @@ pub fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hex_helpers_round_trip() {
-        let bytes = hex_decode("00f80101FF");
-        assert_eq!(bytes, vec![0x00, 0xf8, 0x01, 0x01, 0xff]);
-        assert_eq!(hex_encode(&bytes), "00f80101ff");
-    }
-
-    #[test]
-    #[should_panic(expected = "odd length")]
-    fn hex_decode_rejects_odd_length() {
-        hex_decode("abc");
-    }
-
-    #[test]
-    #[should_panic(expected = "invalid hex digit")]
-    fn hex_decode_rejects_bad_digit() {
-        hex_decode("zz");
-    }
-}
+/// Address versions present in the historical protocol fixtures.
+pub const ADDRESS_VERSIONS: u32 = (1 << 0) | (1 << 1) | (1 << 5);

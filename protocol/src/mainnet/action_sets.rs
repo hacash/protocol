@@ -1,19 +1,3 @@
-/// The 62 mainnet actions, including mint action wire types.
-/// Mainnet nodes supply `exec: { HacdMint = mint::execute_hacd_mint }`.
-/// SDK callers select `profile: sdk` without an execution binding.
-#[macro_export]
-macro_rules! mainnet_actions {
-    ($($settings:tt)*) => {
-        $crate::compose_actions! {
-            groups: [
-                $crate::action_sets::Common,
-                $crate::mainnet::action_sets::Exclusive,
-            ],
-            $($settings)*
-        }
-    };
-}
-
 /// Mainnet HACD mint wire type. A node supplies the execution binding.
 #[macro_export]
 macro_rules! __hacd_mint_action_group {
@@ -103,5 +87,6 @@ macro_rules! __exclusive_action_group {
 pub use crate::{
     __asset_create_action_group as AssetCreate, __channels_action_group as Channels,
     __exclusive_action_group as Exclusive, __hacd_mint_action_group as HacdMint,
-    __inscriptions_action_group as Inscriptions, __mainnet_inscriptions_action_group as MainnetInscriptions,
+    __inscriptions_action_group as Inscriptions,
+    __mainnet_inscriptions_action_group as MainnetInscriptions,
 };

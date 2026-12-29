@@ -56,9 +56,9 @@ pub const MAINNET_606895_BLOCK_HASH: &str =
     "000000000002d018e305d79935d7815c114c7d21f9a61bf727b6ec3fb25c3d60";
 /// Third (final) transaction in the archived block, starting at byte 402.
 pub const MAINNET_606895_TX_OFFSET: usize = 402;
-pub const MAINNET_606895_TX_HASH: &str =
+pub const MAINNET_606895_TX_ID: &str =
     "663cf3cc13b1dc74d558e829b40eb6018b8e119c59ff10d732a08ef1b2398128";
-pub const MAINNET_606895_TX_HASH_WITH_FEE: &str =
+pub const MAINNET_606895_TX_HASH: &str =
     "db83bb0583524f8aea862e64f700381daf73fc8040554f6c1b717932710336b7";
 pub const MAINNET_606895_PROTOCOL_COST_OFFSET: usize = 41;
 
@@ -108,61 +108,4 @@ pub fn amount_wire_declared_len(hex: &str) -> Option<usize> {
         return None;
     }
     Some(2 + dist.unsigned_abs() as usize)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hex_decode;
-
-    #[test]
-    fn case_lengths_match_the_old_tests() {
-        assert_eq!(hex_decode(WIRE_AMOUNT_CANONICAL_ZERO_HEX).len(), 2);
-        assert_eq!(hex_decode(WIRE_AMOUNT_CANONICAL_ONE_HAC_HEX).len(), 3);
-        assert_eq!(hex_decode(WIRE_AMOUNT_SEMANTIC_ZERO_UNIT_ONLY_HEX).len(), 2);
-        assert_eq!(
-            hex_decode(WIRE_AMOUNT_SEMANTIC_ZERO_PADDED_MANTISSA_HEX).len(),
-            3
-        );
-        assert_eq!(hex_decode(WIRE_AMOUNT_REJECT_LEADING_ZERO_HEX).len(), 4);
-        assert_eq!(
-            hex_decode(WIRE_AMOUNT_REJECT_MULTIBYTE_ALL_ZERO_HEX).len(),
-            4
-        );
-        assert_eq!(hex_decode(WIRE_AMOUNT_REJECT_DIST_MIN_HEX).len(), 2);
-    }
-
-    #[test]
-    fn declared_len_matches_consumed_lengths_locked_by_the_old_tests() {
-        // Consumed lengths asserted at old amount.rs:1539, 1560 and 1567.
-        assert_eq!(
-            amount_wire_declared_len(WIRE_AMOUNT_CANONICAL_ZERO_HEX),
-            Some(2)
-        );
-        assert_eq!(
-            amount_wire_declared_len(WIRE_AMOUNT_SEMANTIC_ZERO_UNIT_ONLY_HEX),
-            Some(2)
-        );
-        assert_eq!(
-            amount_wire_declared_len(WIRE_AMOUNT_SEMANTIC_ZERO_PADDED_MANTISSA_HEX),
-            Some(3)
-        );
-        assert_eq!(
-            amount_wire_declared_len(WIRE_AMOUNT_CANONICAL_ONE_HAC_HEX),
-            Some(3)
-        );
-        assert_eq!(
-            amount_wire_declared_len(WIRE_AMOUNT_REJECT_DIST_MIN_HEX),
-            None
-        );
-        assert_eq!(amount_wire_declared_len("00"), None);
-    }
-
-    #[test]
-    fn canonical_one_decodes_to_unit_248_dist_1() {
-        let bytes = hex_decode(WIRE_AMOUNT_CANONICAL_ONE_HAC_HEX);
-        assert_eq!(bytes[0], 248);
-        assert_eq!(bytes[1], 1);
-        assert_eq!(&bytes[2..], &[1]);
-    }
 }

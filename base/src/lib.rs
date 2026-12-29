@@ -1,57 +1,66 @@
 #![forbid(unsafe_code)]
 
+//! The contracts shared by transaction producers and executing nodes.
+//!
+//! * Start at [`types`] for blocks, transactions and their sealed views.
+//!   Each chain chooses its action enum and prelude through [`ProtocolTypes`].
+//! * [`action`] describes a single action. [`TxView`] supplies read access,
+//!   [`Ledger`] supplies writes, and `ExecSession` schedules execution.
+//! * [`state`] describes raw reads and overlays. [`corestate`] maps those bytes
+//!   to balances, assets and diamonds.
+//!
+//! The `execute` feature enables action execution and the shared dispatcher.
 
-//! Shared transaction types, ledger operations, execution and VM interfaces.
-
+#[cfg(any(feature = "execute", feature = "test-context", test))]
+pub use action::AccountOperation;
+#[cfg(any(feature = "execute", feature = "test-context", test))]
+pub use exec_session::{ExecSession, Gas, TxExtension};
+#[cfg(any(feature = "execute", feature = "test-context", test))]
+pub use execution::exec_session;
+mod execution;
+pub use execution::{context, ledger, runtime, tex_ledger, tx_view};
 pub mod action;
 #[cfg(feature = "execute")]
 pub mod action_runtime;
 mod chain_types;
 pub mod consensus;
-pub mod context;
-pub mod contract_vm;
+
 pub mod corestate;
-pub mod exec_session;
-pub mod hostbridge;
-pub mod ledger;
+
 pub mod params;
-pub mod port;
+
 pub mod receipt;
 pub mod registry;
-pub mod runtime;
+
 pub mod state;
-pub mod tex_ledger;
-pub mod tx_view;
+
 pub mod types;
 pub mod upgrade;
-
-#[cfg(test)]
-pub mod testutil;
 
 // Stable root exports for state chunks, fork choice and durable store status.
 pub use consensus::{BlockHistory, ForkChoice, ForkChoiceKey, LongestHeightForkChoice};
 pub use types::BlockRef;
 
-// CORE-TYPES action layer roots (spec §4.1/§4.4; contract 3/4 pins).
+// Action, chain and transaction interfaces used by generic callers.
 pub use action::{
     ActScope, ActionConf, ActionDescribe, ActionWire, ExecFrom, NestedActions, RepeatShape,
     ResolvedTransfer, TopRule, TransferAsset, TransferIntent,
 };
 pub use chain_types::{
-    ActionOf, BlockOf, BlockPkgOf, BlockRefOf, PreludeOf, ProtocolTypes, StandardTxOf, TxOf, TxPkgOf,
-    TxRefOf,
+    ActionOf, BlockOf, BlockPkgOf, BlockRefOf, PreludeOf, ProtocolTypes, StandardTxOf, TxOf,
+    TxPkgOf, TxRefOf,
 };
 pub use ledger::{verify_standalone_sign, Ledger};
 pub use registry::BlockHashFn;
 pub use tx_view::{Env, ExecMode, GasMeter, TxEnv, TxView};
 
-// Execution-surface roots (feature `execute`, as before).
+// Execution entry points.
 #[cfg(feature = "execute")]
-pub use action::{ActOut, ActionExec};
+pub use action::{ActOut, ActionDispatch, ActionExec};
 #[cfg(feature = "execute")]
 pub use runtime::{with_exec_from, Dispatcher, ExecFromGuard};
 
-// Old-mainnet core state legs (byte-exact namespace; see corestate.rs).
+// Operations over the persisted mainnet key space.
 pub use corestate::{
     asset_add, asset_check, asset_sub, asset_transfer, blackhole_engulf, check_diamond_status,
     check_diamonds_ownership, diamond_owned_append, diamond_owned_move, diamond_owned_push_one,
@@ -59,5 +68,7 @@ pub use corestate::{
     hacd_transfer, numeric_state_empty_key, numeric_state_key, numeric_state_prefix, read_typed,
     sat_add, sat_check, sat_sub, sat_transfer, total_add_amount_238, total_add_diamond_number,
     total_add_u12, total_add_u8, total_sub_u12, total_sub_u8, with_base_total, BaseTotal,
-    CoreState, CoreStateRead, BLACKHOLE_ADDR, DIAMOND_STATUS_NORMAL,
+    ContractTotals, CoreState, CoreStateRead, BLACKHOLE_ADDR, DIAMOND_STATUS_NORMAL,
 };
+
+pub use chain_policy::{AddressPolicy, ChainPolicy, Cursor, DecodeContext, Signer, SignerPolicy};

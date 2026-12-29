@@ -69,13 +69,20 @@ impl Encode for AddrOrPtr {
     }
 }
 
-impl Decode for AddrOrPtr {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
+impl<C: crate::Admission> Decode<C> for AddrOrPtr {
+    fn validate(&self, ctx: C) -> sys::Ret<()> {
+        match self {
+            Self::Addr(addr) => addr.validate(ctx),
+            Self::Ptr(index) if *index > Self::MAX_INDEX => errf!("AddrOrPtr index overflow"),
+            Self::Ptr(_) => Ok(()),
+        }
+    }
+    fn decode(buf: &[u8], ctx: C) -> Ret<(Self, usize)> {
         let Some(&first) = buf.first() else {
             return normalf!("buffer too short for AddrOrPtr");
         };
         if first < ADDR_REF_MARKER_BASE {
-            let (addr, used) = Address::decode(buf)?;
+            let (addr, used) = Address::decode(buf, ctx)?;
             return Ok((Self::Addr(addr), used));
         }
         Ok((Self::Ptr(first - ADDR_REF_MARKER_BASE), 1))
@@ -91,12 +98,12 @@ impl ToJSON for AddrOrPtr {
     }
 }
 
-impl FromJSON for AddrOrPtr {
-    fn from_json(&mut self, json: &str) -> Ret<()> {
+impl<C: crate::Admission> FromJSON<C> for AddrOrPtr {
+    fn from_json(&mut self, json: &str, ctx: C) -> Ret<()> {
         let raw = json.trim();
         if raw.starts_with('"') {
             let mut addr = Address::default();
-            addr.from_json(raw)?;
+            addr.from_json(raw, ctx)?;
             *self = Self::Addr(addr);
             return Ok(());
         }

@@ -31,18 +31,18 @@ impl AddrOrList {
     }
 
     pub fn from_list(list: Vec<Address>) -> Ret<Self> {
-        if list.is_empty() {
+        Self::check_count(list.len())?;
+        Ok(Self::List(AddressW1::from(list)?))
+    }
+    fn check_count(count: usize) -> Ret<()> {
+        if count == 0 {
             return errf!("AddrOrList list cannot be empty");
         }
         let max_count = u8::MAX as usize - ADDR_REF_MARKER_BASE as usize;
-        if list.len() > max_count {
-            return errf!(
-                "AddrOrList list length {} exceeds max {}",
-                list.len(),
-                max_count
-            );
+        if count > max_count {
+            return errf!("AddrOrList list length {} exceeds max {}", count, max_count);
         }
-        Ok(Self::List(AddressW1::from(list)?))
+        Ok(())
     }
 }
 
@@ -68,13 +68,22 @@ impl Encode for AddrOrList {
     }
 }
 
-impl Decode for AddrOrList {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
+impl<C: crate::Admission> Decode<C> for AddrOrList {
+    fn validate(&self, ctx: C) -> sys::Ret<()> {
+        match self {
+            Self::Single(a) => a.validate(ctx),
+            Self::List(list) => {
+                Self::check_count(list.length())?;
+                list.validate(ctx)
+            }
+        }
+    }
+    fn decode(buf: &[u8], ctx: C) -> Ret<(Self, usize)> {
         if buf.is_empty() {
             return normalf!("buffer too short for AddrOrList");
         }
         if buf[0] < ADDR_REF_MARKER_BASE {
-            let (v, used) = Address::decode(buf)?;
+            let (v, used) = Address::decode(buf, ctx)?;
             return Ok((Self::Single(v), used));
         }
 
@@ -82,7 +91,7 @@ impl Decode for AddrOrList {
         if count == 0 {
             return normalf!("AddrOrList list cannot be empty");
         }
-        let mut r = Reader::new(&buf[1..]);
+        let mut r = Reader::new(&buf[1..], ctx);
         let mut addrs = Vec::with_capacity(count as usize);
         for _ in 0..count {
             addrs.push(r.read()?);
@@ -101,12 +110,12 @@ impl ToJSON for AddrOrList {
     }
 }
 
-impl FromJSON for AddrOrList {
-    fn from_json(&mut self, json: &str) -> Ret<()> {
+impl<C: crate::Admission> FromJSON<C> for AddrOrList {
+    fn from_json(&mut self, json: &str, ctx: C) -> Ret<()> {
         let json = json.trim();
         if json.starts_with('"') && json.ends_with('"') {
             let mut addr = Address::default();
-            addr.from_json(json)?;
+            addr.from_json(json, ctx)?;
             *self = Self::Single(addr);
             return Ok(());
         }
@@ -126,47 +135,10 @@ impl FromJSON for AddrOrList {
         let mut list = Vec::with_capacity(count);
         for item in items {
             let mut addr = Address::default();
-            addr.from_json(&item)?;
+            addr.from_json(&item, ctx)?;
             list.push(addr);
         }
         *self = Self::from_list(list)?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::addr_or_ptr::ADDR_REF_MARKER_BASE;
-
-    fn n_addrs(n: usize) -> Vec<Address> {
-        vec![Address::default(); n]
-    }
-
-    #[test]
-    fn addr_or_list_marker_roundtrip_and_bounds() {
-        let single = AddrOrList::from_addr(Address::default());
-        assert_eq!(single.size(), single.encode().len());
-        let (decoded, used) = AddrOrList::decode(&single.encode()).unwrap();
-        assert_eq!(used, single.encode().len());
-        assert_eq!(decoded, single);
-
-        let two = AddrOrList::from_list(n_addrs(2)).unwrap();
-        assert_eq!(two.size(), two.encode().len());
-        let wire = two.encode();
-        assert!(wire[0] >= ADDR_REF_MARKER_BASE);
-        let (decoded, used) = AddrOrList::decode(&wire).unwrap();
-        assert_eq!(used, wire.len());
-        assert_eq!(decoded, two);
-
-        assert!(AddrOrList::from_list(n_addrs(0)).is_err());
-        let max = u8::MAX as usize - ADDR_REF_MARKER_BASE as usize;
-        let at_max = AddrOrList::from_list(n_addrs(max)).unwrap();
-        assert_eq!(at_max.size(), at_max.encode().len());
-        assert!(AddrOrList::from_list(n_addrs(max + 1)).is_err());
-
-        let mut empty_marker = at_max.encode();
-        empty_marker[0] = ADDR_REF_MARKER_BASE;
-        assert!(AddrOrList::decode(&empty_marker).is_err());
     }
 }

@@ -1,7 +1,9 @@
-use sys::Account;
-
-use crate::{Fixed, Hash};
+use crate::Fixed;
+#[cfg(feature = "signing")]
+use crate::Hash;
 use crate::{ListW1, ListW2};
+#[cfg(feature = "signing")]
+use protocol_sys::Account;
 
 #[derive(Debug, Clone, PartialEq, Eq, field::FieldCodec)]
 pub struct Sign {
@@ -14,6 +16,7 @@ impl Sign {
     pub const SIGNATURE_SIZE: usize = 64;
     pub const SIZE: usize = Self::PUBLICKEY_SIZE + Self::SIGNATURE_SIZE;
 
+    #[cfg(feature = "signing")]
     pub fn create_by(acc: &Account, hash: &Hash) -> Self {
         Self {
             publickey: Fixed::from(acc.public_key().serialize_compressed()),

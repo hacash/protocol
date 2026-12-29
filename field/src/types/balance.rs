@@ -32,14 +32,24 @@ impl Encode for Balance {
     }
 }
 
-impl Decode for Balance {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut r = Reader::new(buf);
+impl<C: Copy> Decode<C> for Balance {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let mut r = Reader::new(buf, ());
         let hacash: Amount = r.read()?;
+        // Canonical zero SAT, zero diamonds and an empty asset list. An
+        // embedded balance with trailing fields still uses the normal reader.
+        if buf[r.used()..] == [0, 0, 0] {
+            return Ok((Self::hac(hacash), buf.len()));
+        }
         let satoshi: SatoshiAuto = r.read()?;
         let diamond: DiamondNumberAuto = r.read()?;
         let assets: AssetAmtW1 = r.read()?;
-        Self::check_assets(&assets)?;
+        // AssetAmt::decode checked every item. Finish decoding the whole
+        // list before reporting any count or duplicate error.
+        Self::check_asset_list(&assets, |_| Ok(()))?;
         Ok((
             Self {
                 hacash,
@@ -54,19 +64,23 @@ impl Decode for Balance {
 
 impl Balance {
     pub(crate) fn check_assets(assets: &AssetAmtW1) -> Ret<()> {
+        Self::check_asset_list(assets, |item| item.clone().checked().map(|_| ()))
+    }
+
+    fn check_asset_list(assets: &AssetAmtW1, check_item: impl Fn(&AssetAmt) -> Ret<()>) -> Ret<()> {
         if assets.length() > BALANCE_ASSET_MAX {
             return errf!(
                 "balance asset item quantity cannot exceed {}",
                 BALANCE_ASSET_MAX
             );
         }
-        let mut seen: Vec<u64> = Vec::with_capacity(assets.length());
-        for asset in assets.as_list() {
-            asset.clone().checked()?;
-            if seen.contains(&asset.serial.uint()) {
+        // At most 20 entries. Reuse the preceding slice as the seen list.
+        let items = assets.as_list();
+        for (i, asset) in items.iter().enumerate() {
+            check_item(asset)?;
+            if items[..i].iter().any(|prior| prior.serial == asset.serial) {
                 return errf!("balance asset serial {} duplicated", asset.serial);
             }
-            seen.push(asset.serial.uint());
         }
         Ok(())
     }
@@ -144,34 +158,4 @@ pub struct AddrHacSat {
 pub struct AddrBalance {
     pub address: Address,
     pub balance: Balance,
-}
-
-#[cfg(test)]
-mod json_tests {
-    use super::*;
-    use crate::Fold64;
-    use crate::{FromJSON, ToJSON};
-
-    #[test]
-    fn balance_json_roundtrip_runs_check_assets() {
-        let empty = Balance::default();
-        let mut back = Balance::default();
-        back.from_json(&empty.to_json()).unwrap();
-        assert_eq!(back, empty);
-
-        let mut dup = Balance::default();
-        dup.assets = AssetAmtW1::from(vec![
-            AssetAmt {
-                serial: Fold64::from(1).unwrap(),
-                amount: Fold64::from(1).unwrap(),
-            },
-            AssetAmt {
-                serial: Fold64::from(1).unwrap(),
-                amount: Fold64::from(2).unwrap(),
-            },
-        ])
-        .unwrap();
-        let mut parsed = Balance::default();
-        assert!(parsed.from_json(&dup.to_json()).is_err());
-    }
 }

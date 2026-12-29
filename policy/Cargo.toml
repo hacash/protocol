@@ -1,0 +1,8 @@
+[package]
+name = "chain-policy"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sys = { package = "hacash-sys", path = "../../base/sys" }
+field = { path = "../field", default-features = false }

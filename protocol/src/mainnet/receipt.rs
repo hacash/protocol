@@ -1,16 +1,32 @@
 //! Mainnet-specific successful execution events.
 
-use base::receipt::EventData;
+use crate::receipt::{EventKind, Record, Selector};
 use field::{
-    Address, Amount, Decode, DiamondInscript, DiamondName, Encode, FieldCodec, Hash,
-    Satoshi, Uint1, Uint2, Uint4, Uint8,
+    Address, Amount, Decode, DiamondInscript, DiamondName, Encode, FieldCodec, Hash, Satoshi,
+    Uint1, Uint2, Uint4, Uint8,
 };
-use sys::{Ret, codes, errc};
+use sys::{codes, errc, Ret};
 
-pub const DIAMOND_MINT: u64 = 1 << 16;
-pub const INSCRIPTION: u64 = 1 << 17;
-pub const CHANNEL: u64 = 1 << 18;
-pub const ASSET_CREATE: u64 = 1 << 19;
+pub const DIAMOND_MINTED: EventKind = EventKind::new(5, 4, 1);
+pub const INSCRIPTION_PUSH: EventKind = EventKind::new(5, 32, 1);
+pub const INSCRIPTION_CLEAN: EventKind = EventKind::new(5, 33, 1);
+pub const INSCRIPTION_EDIT: EventKind = EventKind::new(5, 34, 1);
+pub const INSCRIPTION_MOVE: EventKind = EventKind::new(5, 35, 1);
+pub const INSCRIPTION_DROP: EventKind = EventKind::new(5, 36, 1);
+pub const CHANNEL_OPENED: EventKind = EventKind::new(6, 2, 1);
+pub const CHANNEL_CLOSED: EventKind = EventKind::new(6, 3, 1);
+pub const ASSET_CREATED: EventKind = EventKind::new(7, 16, 1);
+
+pub const DIAMOND_MINT: &[Selector] = &[DIAMOND_MINTED.selector()];
+pub const INSCRIPTION: &[Selector] = &[
+    INSCRIPTION_PUSH.selector(),
+    INSCRIPTION_CLEAN.selector(),
+    INSCRIPTION_EDIT.selector(),
+    INSCRIPTION_MOVE.selector(),
+    INSCRIPTION_DROP.selector(),
+];
+pub const CHANNEL: &[Selector] = &[CHANNEL_OPENED.selector(), CHANNEL_CLOSED.selector()];
+pub const ASSET_CREATE: &[Selector] = &[ASSET_CREATED.selector()];
 
 #[derive(Clone, Debug, PartialEq, Eq, FieldCodec)]
 pub struct InscriptionClean {
@@ -80,43 +96,50 @@ pub enum MainnetEvent {
     InscriptionDrop(InscriptionDrop),
 }
 
-fn exact<T: Decode>(data: &[u8]) -> Ret<T> {
-    let (value, consumed) = T::decode(data)?;
-    if consumed != data.len() {
-        return Err(errc(codes::INVALID_FORMAT, "trailing mainnet event bytes"));
-    }
-    Ok(value)
+fn exact<T: for<'p> Decode<chain_policy::DecodeContext<'p>>>(
+    data: &[u8],
+    ctx: chain_policy::DecodeContext,
+) -> Ret<T> {
+    field::decode_exact(data, ctx, |_, _| {
+        errc(codes::INVALID_FORMAT, "trailing mainnet event bytes")
+    })
 }
 
 impl MainnetEvent {
-    pub fn into_event(self) -> EventData {
+    pub fn into_event(self) -> Record {
         let (kind, data) = match self {
-            Self::ChannelOpened(value) => (2, value.encode()),
-            Self::ChannelClosed(value) => (3, value.encode()),
-            Self::DiamondMinted(value) => (4, value.encode()),
-            Self::AssetCreated => (16, Vec::new()),
-            Self::InscriptionPush => (32, Vec::new()),
-            Self::InscriptionClean(value) => (33, value.encode()),
-            Self::InscriptionEdit(value) => (34, value.encode()),
-            Self::InscriptionMove(value) => (35, value.encode()),
-            Self::InscriptionDrop(value) => (36, value.encode()),
+            Self::ChannelOpened(value) => (CHANNEL_OPENED, value.encode()),
+            Self::ChannelClosed(value) => (CHANNEL_CLOSED, value.encode()),
+            Self::DiamondMinted(value) => (DIAMOND_MINTED, value.encode()),
+            Self::AssetCreated => (ASSET_CREATED, Vec::new()),
+            Self::InscriptionPush => (INSCRIPTION_PUSH, Vec::new()),
+            Self::InscriptionClean(value) => (INSCRIPTION_CLEAN, value.encode()),
+            Self::InscriptionEdit(value) => (INSCRIPTION_EDIT, value.encode()),
+            Self::InscriptionMove(value) => (INSCRIPTION_MOVE, value.encode()),
+            Self::InscriptionDrop(value) => (INSCRIPTION_DROP, value.encode()),
         };
-        EventData::Protocol { kind, data }
+        Record { kind, data }
     }
 
-    pub fn decode_event(kind: u16, data: &[u8]) -> Ret<Self> {
-        Ok(match kind {
-            2 => Self::ChannelOpened(exact(data)?),
-            3 => Self::ChannelClosed(exact(data)?),
-            4 => Self::DiamondMinted(exact(data)?),
-            16 if data.is_empty() => Self::AssetCreated,
-            32 if data.is_empty() => Self::InscriptionPush,
-            33 => Self::InscriptionClean(exact(data)?),
-            34 => Self::InscriptionEdit(exact(data)?),
-            35 => Self::InscriptionMove(exact(data)?),
-            36 => Self::InscriptionDrop(exact(data)?),
-            16 | 32 => return Err(errc(codes::INVALID_FORMAT, "trailing mainnet event bytes")),
-            _ => return Err(errc(codes::INVALID_FORMAT, "unknown mainnet receipt event")),
-        })
+    pub fn decode_event(
+        kind: EventKind,
+        data: &[u8],
+        ctx: chain_policy::DecodeContext,
+    ) -> Ret<Option<Self>> {
+        Ok(Some(match kind {
+            CHANNEL_OPENED => Self::ChannelOpened(exact(data, ctx)?),
+            CHANNEL_CLOSED => Self::ChannelClosed(exact(data, ctx)?),
+            DIAMOND_MINTED => Self::DiamondMinted(exact(data, ctx)?),
+            ASSET_CREATED if data.is_empty() => Self::AssetCreated,
+            INSCRIPTION_PUSH if data.is_empty() => Self::InscriptionPush,
+            INSCRIPTION_CLEAN => Self::InscriptionClean(exact(data, ctx)?),
+            INSCRIPTION_EDIT => Self::InscriptionEdit(exact(data, ctx)?),
+            INSCRIPTION_MOVE => Self::InscriptionMove(exact(data, ctx)?),
+            INSCRIPTION_DROP => Self::InscriptionDrop(exact(data, ctx)?),
+            ASSET_CREATED | INSCRIPTION_PUSH => {
+                return Err(errc(codes::INVALID_FORMAT, "trailing mainnet event bytes"))
+            }
+            _ => return Ok(None),
+        }))
     }
 }

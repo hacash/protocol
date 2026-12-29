@@ -1,2 +1,0 @@
-# Missing annotation: the type IS CALL_ONLY but carries no scope annotation.
-action Sneaky = crate::SneakySyscall

@@ -41,16 +41,7 @@ pub type BlockPkgOf<T> = types::BlockPkg<ActionOf<T>, PreludeOf<T>>;
 /// Explicit attributes on `engine`, `chain` or plain `node` entries override
 /// the default gate.
 ///
-/// ```ignore
-/// base::chain_types! {
-///     config: Mainnet,
-///     action: MainnetAction,
-///     prelude: mint::CoinbaseTx,
-///     engine,
-///     chain: MainnetChain,
-///     node("txpool"): txpool::MainnetNetworkConfig,
-/// }
-/// ```
+/// For mainnet bindings, see `fullnodenext/mainnet/src/lib.rs`.
 #[macro_export]
 macro_rules! chain_types {
     (

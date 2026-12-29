@@ -1,4 +1,4 @@
-/// Live kind of `HacdMint` (wire in this crate, execute in fullnodenext/mint).
+/// Wire kind of `HacdMint`. Mainnet executes it in `fullnodenext/mainnet/src/hacd.rs`.
 pub const KIND_HACD_MINT: u16 = 4;
 
 /// Live kind of `AssetCreate`.
@@ -39,4 +39,3 @@ pub const INSCRIPTION_CONTENT_MAX_BYTES: usize = 64;
 pub const INSCRIPTION_READABLE_TYPE_MAX: u8 = 100;
 /// Maximum inscriptions per diamond (also the build-time index bound).
 pub const INSCRIPTION_MAX_PER_DIAMOND: usize = 200;
-

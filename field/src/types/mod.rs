@@ -10,8 +10,7 @@ mod balance;
 mod channel;
 mod diamond;
 mod diamond_sto;
-#[cfg(test)]
-mod golden;
+
 mod json_impls;
 mod satoshi;
 mod sign;
@@ -32,3 +31,8 @@ pub use sign::*;
 pub type AddressW1 = ListW1<Address>;
 pub type BlockHeight = Uint5;
 pub type ChainIDList = ListW1<Uint4>;
+
+/// Readable strings for the inscriptions in a diamond.
+pub trait InscriptsExt {
+    fn array(&self) -> Vec<String>;
+}

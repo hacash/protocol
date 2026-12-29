@@ -81,9 +81,12 @@ impl Encode for InscriptionRules {
     }
 }
 
-impl Decode for InscriptionRules {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut r = field::Reader::new(buf);
+impl<C: Copy> Decode<C> for InscriptionRules {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let mut r = field::Reader::new(buf, ());
         let cooldown_blocks: field::Uint8 = r.read()?;
         let readable_type_max: field::Uint1 = r.read()?;
         let content_max_bytes: field::Uint2 = r.read()?;
@@ -109,17 +112,6 @@ impl Decode for InscriptionRules {
 impl ParamSection for InscriptionRules {
     const SECTION_NAME: &'static str = "mint.inscription_rules";
 }
-
-/// Mainnet inscription rules (old hacash-params `mint_rules.inscription`).
-pub const MAINNET_INSCRIPTION_RULES: InscriptionRules = InscriptionRules {
-    cooldown_blocks: 200,
-    content_max_bytes: crate::mainnet::consts::INSCRIPTION_CONTENT_MAX_BYTES,
-    readable_type_max: crate::mainnet::consts::INSCRIPTION_READABLE_TYPE_MAX,
-    max_per_diamond: crate::mainnet::consts::INSCRIPTION_MAX_PER_DIAMOND,
-    append_free_max: 10,
-    append_tier1_max: 40,
-    append_tier2_max: 100,
-};
 
 /// HACD mint windows used by the diamond-mint execution body (section
 /// `"mint.diamond_rules"`; old `hacash_params::MintRules.diamond` minus the
@@ -147,9 +139,12 @@ impl Encode for DiamondMintRules {
     }
 }
 
-impl Decode for DiamondMintRules {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut r = field::Reader::new(buf);
+impl<C: Copy> Decode<C> for DiamondMintRules {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let mut r = field::Reader::new(buf, ());
         let average_bid_burn_after: field::Uint4 = r.read()?;
         let visual_gene_block_hash_after: field::Uint4 = r.read()?;
         let visual_gene_bid_fee_after: field::Uint4 = r.read()?;
@@ -167,15 +162,6 @@ impl Decode for DiamondMintRules {
 impl ParamSection for DiamondMintRules {
     const SECTION_NAME: &'static str = "mint.diamond_rules";
 }
-
-/// Mainnet diamond-mint windows (old hacash-params `mint_rules.diamond`;
-/// the two wire-rule windows are `consts::HACD_CUSTOM_MESSAGE_AFTER` /
-/// `consts::HACD_BURN_AFTER`).
-pub const MAINNET_DIAMOND_MINT_RULES: DiamondMintRules = DiamondMintRules {
-    average_bid_burn_after: 40_000,
-    visual_gene_block_hash_after: 40_000,
-    visual_gene_bid_fee_after: 41_000,
-};
 
 /// Asset-issuance windows for the ACTIVE chain (section
 /// `"mint.asset_rules"`; old `check_alive_blk_hei` selected the mainnet or
@@ -201,13 +187,19 @@ impl Encode for AssetRules {
     }
 }
 
-impl Decode for AssetRules {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
-        let mut r = field::Reader::new(buf);
+impl<C: Copy> Decode<C> for AssetRules {
+    fn validate(&self, _ctx: C) -> sys::Ret<()> {
+        Ok(())
+    }
+    fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
+        let mut r = field::Reader::new(buf, ());
         let alive_height: field::Uint8 = r.read()?;
         let min_serial: field::Uint8 = r.read()?;
         Ok((
-            Self { alive_height: alive_height.uint(), min_serial: min_serial.uint() },
+            Self {
+                alive_height: alive_height.uint(),
+                min_serial: min_serial.uint(),
+            },
             r.used(),
         ))
     }
@@ -216,11 +208,3 @@ impl Decode for AssetRules {
 impl ParamSection for AssetRules {
     const SECTION_NAME: &'static str = "mint.asset_rules";
 }
-
-/// Mainnet asset windows (old `mint_rules.asset_alive_height` /
-/// `asset_mainnet_min_serial`).
-pub const MAINNET_ASSET_RULES: AssetRules = AssetRules {
-    alive_height: 765_432,
-    min_serial: 1025,
-};
-

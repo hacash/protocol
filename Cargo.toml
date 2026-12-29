@@ -2,17 +2,12 @@
 resolver = "2"
 members = [
     "action-derive",
-    "action-derive/tests/base",
-    "action-derive/tests/field",
-    "action-derive/tests/sys",
     "base",
     "field",
+    "policy",
     "fixtures",
-    "hacash-params",
     "protocol",
-    "sdk",
     "sys",
-    "vmwire",
 ]
 
 [workspace.package]

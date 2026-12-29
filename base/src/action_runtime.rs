@@ -2,15 +2,15 @@
 //! dispatches to the concrete action. Admission, metering and AST control
 //! flow stay here so every chain uses the same transaction semantics.
 
-use crate::action::{ActOut, ActionExec, ExecFrom, HookList};
-use crate::exec_session::ExecSession;
+use crate::action::{ActOut, ActionConf, ActionDispatch, ExecFrom};
+use crate::exec_session::{ExecSession, TxExtension};
 use crate::ledger::Ledger;
 use crate::runtime::Dispatcher;
 use field::Address;
 use sys::{Error, ErrorKind, Ret};
 
-fn run<A: ActionExec>(
-    session: &mut ExecSession<'_, '_>,
+fn run<A: ActionDispatch>(
+    session: &mut ExecSession<'_, A::TxExt>,
     action: &A,
     from: ExecFrom,
     signers: &[Address],
@@ -25,70 +25,68 @@ fn run<A: ActionExec>(
     )?;
     let prev = session.ledger().exec_from();
     session.ledger_mut().set_exec_from(from);
-    let result = action.execute_in(session);
+    let result = action.dispatch(session);
     session.ledger_mut().set_exec_from(prev);
-    let out = result?;
-    Dispatcher::trigger_hooks(session, &out)?;
+    let mut out = result?;
+    if let Some(op) = out.op.take() {
+        let (ledger, gas, ext) = session.split();
+        ext.on_account_op(ledger, gas, &op)?;
+    }
     Ok(out)
 }
 
-/// Run a top-level action and its hooks. The transaction settles extra gas.
-pub fn top<A: ActionExec>(
-    session: &mut ExecSession<'_, '_>,
+/// Run a top-level action and its account callback. The transaction settles extra gas.
+pub fn top<A: ActionDispatch>(
+    session: &mut ExecSession<'_, A::TxExt>,
     action: &A,
     addrs: &[Address],
 ) -> Ret<ActOut> {
     run(session, action, ExecFrom::Top, &action.req_sign(addrs)?)
 }
 
-/// Resolve addresses before taking the mutable session borrow.
-pub fn from_session<A: ActionExec>(session: &mut ExecSession<'_, '_>, action: &A) -> Ret<ActOut> {
-    let signers = action.req_sign(&session.ledger().env().tx.addrs)?;
-    run(session, action, ExecFrom::Top, &signers)
+/// The surcharge is computed after execution. Only the caller decides when to charge it.
+pub fn extra_gas(action: &impl ActionConf, gas: u32) -> Option<u32> {
+    action.extra9().then(|| gas.saturating_mul(9))
 }
 
 /// Host calls return the additional burn to the interpreter.
-pub fn host<A: ActionExec>(ctx: &mut dyn Ledger, action: &A) -> Ret<ActOut> {
+pub fn host<A: ActionConf>(
+    ctx: &mut dyn Ledger,
+    action: &A,
+    execute: impl FnOnce(&A, &mut dyn Ledger) -> Ret<ActOut>,
+) -> Ret<ActOut> {
     let signers = action.req_sign(&ctx.env().tx.addrs)?;
-    Dispatcher::admit(
+    let mut out = Dispatcher::with_admission(
         ctx,
         action.scope(),
         action.min_tx_type(),
         action.required_flags(),
         &signers,
         ExecFrom::Call,
+        |ledger| execute(action, ledger),
     )?;
-    let prev = ctx.exec_from();
-    ctx.set_exec_from(ExecFrom::Call);
-    let result = action.execute(ctx);
-    ctx.set_exec_from(prev);
-    let mut out = result?;
-    out.gas = if action.extra9() {
-        out.gas.saturating_mul(9)
-    } else {
-        0
-    };
+    out.gas = extra_gas(action, out.gas).unwrap_or(0);
     Ok(out)
 }
 
 /// Already inside an AST rollback boundary. Extra gas belongs to this child.
-pub fn ast<A: ActionExec>(session: &mut ExecSession<'_, '_>, action: &A) -> Ret<ActOut> {
+pub fn ast<A: ActionDispatch>(session: &mut ExecSession<'_, A::TxExt>, action: &A) -> Ret<ActOut> {
     let signers = action.req_sign(&session.ledger().env().tx.addrs)?;
     let out = run(session, action, ExecFrom::Ast, &signers)?;
-    if action.extra9() {
-        session.ledger_mut().gas().charge(i64::from(out.gas.saturating_mul(9)))?;
+    if let Some(gas) = extra_gas(action, out.gas) {
+        session.gas().charge(i64::from(gas))?;
     }
     Ok(out)
 }
 
-fn child<A: ActionExec>(
-    session: &mut ExecSession<'_, '_>,
+fn child<A: ActionDispatch>(
+    session: &mut ExecSession<'_, A::TxExt>,
     action: &A,
     snapshot_gas: i64,
     index: u32,
 ) -> Ret<ActOut> {
-    session.ledger_mut().gas().charge(snapshot_gas)?;
-    let collect = session.ledger().receipt_features() != 0;
+    session.gas().charge(snapshot_gas)?;
+    let collect = !session.ledger().receipt_features().is_empty();
     if collect {
         session.ledger_mut().push_action_path(index);
     }
@@ -103,13 +101,13 @@ fn output(ret: Vec<u8>) -> ActOut {
     ActOut {
         gas: 0,
         ret,
-        hooks: HookList::empty(),
+        op: None,
     }
 }
 
 /// Skip only reverts. Any other failure aborts the enclosing transaction.
-pub fn select<A: ActionExec>(
-    session: &mut ExecSession<'_, '_>,
+pub fn select<A: ActionDispatch>(
+    session: &mut ExecSession<'_, A::TxExt>,
     actions: &[A],
     min: u8,
     max: u8,
@@ -137,8 +135,12 @@ pub fn select<A: ActionExec>(
     }
     let mut ok = 0;
     let mut last = Vec::new();
-    let collect = session.ledger().receipt_features() & crate::receipt::AST != 0;
-    let mut selected = if collect { vec![0u8; actions.len().div_ceil(8)] } else { Vec::new() };
+    let collect = session.ledger().receipt_features().any(crate::receipt::AST);
+    let mut selected = if collect {
+        vec![0u8; actions.len().div_ceil(8)]
+    } else {
+        Vec::new()
+    };
     for (index, action) in actions.iter().enumerate() {
         if ok == max {
             break;
@@ -162,17 +164,21 @@ pub fn select<A: ActionExec>(
         ));
     }
     if collect {
-        session.ledger_mut().record_event(crate::receipt::EventData::AstSelect {
-            count: actions.len() as u32, selected,
-        });
+        session.ledger_mut().record_event(
+            crate::receipt::CoreEvent::AstSelect {
+                count: actions.len() as u32,
+                selected,
+            }
+            .into(),
+        );
     }
     Ok(output(last))
 }
 
 /// Borrow the selected branch directly. Wrapping it in a new enum would
 /// clone every nested action before running the condition and branch.
-pub fn branch<A: ActionExec>(
-    session: &mut ExecSession<'_, '_>,
+pub fn branch<A: ActionDispatch>(
+    session: &mut ExecSession<'_, A::TxExt>,
     cond: &A,
     yes: &A,
     no: &A,
@@ -185,8 +191,10 @@ pub fn branch<A: ActionExec>(
     };
     let (taken, index) = if condition { (yes, 1) } else { (no, 2) };
     let ret = child(session, taken, snapshot_gas, index)?.ret;
-    if session.ledger().receipt_features() & crate::receipt::AST != 0 {
-        session.ledger_mut().record_event(crate::receipt::EventData::AstIf { condition });
+    if session.ledger().receipt_features().any(crate::receipt::AST) {
+        session
+            .ledger_mut()
+            .record_event(crate::receipt::CoreEvent::AstIf { condition }.into());
     }
     Ok(output(ret))
 }

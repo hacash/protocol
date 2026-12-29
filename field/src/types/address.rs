@@ -4,6 +4,7 @@ use sys::Ret;
 use crate::Fixed21;
 use crate::{Decode, Encode};
 
+/// A wire address requires the caller's policy, including inside containers.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Address(Fixed21);
@@ -16,11 +17,6 @@ impl Default for Address {
 
 impl Address {
     pub const SIZE: usize = Fixed21::SIZE;
-    pub const VERSION_PRIVAKEY: u8 = 0;
-    pub const VERSION_CONTRACT: u8 = 1;
-    pub const VERSION_SCRIPTMH: u8 = 5;
-    const UNKNOWN_PRIVKEY_TAIL_SIZE: usize = std::mem::size_of::<u32>();
-    const UNKNOWN_PRIVKEY_PREFIX_SIZE: usize = Self::SIZE - Self::UNKNOWN_PRIVKEY_TAIL_SIZE;
 
     pub const fn from(v: [u8; Self::SIZE]) -> Self {
         Self(Fixed21::from(v))
@@ -38,61 +34,12 @@ impl Address {
         self.0.as_array()[0]
     }
 
-    /// Whether this address uses a version supported by the current protocol.
-    pub fn is_supported(&self) -> bool {
-        matches!(
-            self.version(),
-            Self::VERSION_PRIVAKEY | Self::VERSION_CONTRACT | Self::VERSION_SCRIPTMH
-        )
+    /// Test this address against the supplied chain policy.
+    pub fn is_supported_by(&self, policy: field::AddressPolicy) -> bool {
+        policy.accepts(self.version())
     }
 
-    pub fn is_privkey(&self) -> bool {
-        self.version() == Self::VERSION_PRIVAKEY
-    }
-
-    /// System PRIVAKEY address whose 21-byte big-endian value is `< u32::MAX`
-    /// (unknown private key; e.g. TEX settlement `ADDRESS_ONEX`).
-    pub fn is_privkey_unknown(&self) -> bool {
-        if !self.is_privkey() {
-            return false;
-        }
-        let b = self.as_bytes();
-        // The tail is exactly `UNKNOWN_PRIVKEY_TAIL_SIZE` (4) bytes by
-        // construction; copy instead of `try_into().expect()` so no panic
-        // path is linked into the wasm.
-        let mut tail = [0u8; Self::UNKNOWN_PRIVKEY_TAIL_SIZE];
-        tail.copy_from_slice(&b[Self::UNKNOWN_PRIVKEY_PREFIX_SIZE..]);
-        b[..Self::UNKNOWN_PRIVKEY_PREFIX_SIZE]
-            .iter()
-            .all(|&x| x == 0)
-            && u32::from_be_bytes(tail) < u32::MAX
-    }
-
-    pub fn must_privkey(&self) -> Ret<()> {
-        if self.is_privkey() {
-            Ok(())
-        } else {
-            errf!("address {} must be PRIVAKEY type", self.to_readable())
-        }
-    }
-
-    pub fn must_scriptmh(&self) -> Ret<()> {
-        if self.is_scriptmh() {
-            Ok(())
-        } else {
-            errf!("address {} must be SCRIPTMH type", self.to_readable())
-        }
-    }
-
-    pub fn is_contract(&self) -> bool {
-        self.version() == Self::VERSION_CONTRACT
-    }
-
-    pub fn is_scriptmh(&self) -> bool {
-        self.version() == Self::VERSION_SCRIPTMH
-    }
-
-    pub fn from_readable(addr: &str) -> Ret<Self> {
+    pub fn from_readable(addr: &str, ctx: impl crate::Admission) -> Ret<Self> {
         let (version, body) = addr
             .from_base58check()
             .map_err(|e| sys::Error::fault(format!("base58check failed: {:?}", e)))?;
@@ -107,7 +54,7 @@ impl Address {
         bytes[0] = version;
         bytes[1..].copy_from_slice(&body);
         let address = Self::from(bytes);
-        if !address.is_supported() {
+        if !address.is_supported_by(ctx.admission()) {
             return errf!("address version {} not supported", address.version());
         }
         Ok(address)
@@ -146,14 +93,21 @@ impl Encode for Address {
     }
 }
 
-impl Decode for Address {
-    fn decode(buf: &[u8]) -> Ret<(Self, usize)> {
+impl<C: crate::Admission> Decode<C> for Address {
+    fn validate(&self, ctx: C) -> sys::Ret<()> {
+        if self.is_supported_by(ctx.admission()) {
+            Ok(())
+        } else {
+            normalf!("address version {} not supported", self.version())
+        }
+    }
+    fn decode(buf: &[u8], ctx: C) -> Ret<(Self, usize)> {
         if buf.len() < Self::SIZE {
             return normalf!("buffer too short for Address");
         }
-        let (fixed, used) = Fixed21::decode(buf)?;
+        let (fixed, used) = Fixed21::decode(buf, ())?;
         let address = Self(fixed);
-        if !address.is_supported() {
+        if !address.is_supported_by(ctx.admission()) {
             return normalf!("address version {} invalid", address.version());
         }
         Ok((address, used))
