@@ -1,4 +1,4 @@
-/// Wire kind of `HacdMint`. Mainnet executes it in `fullnodenext/mainnet/src/hacd.rs`.
+/// Wire kind of `HacdMint`. Mainnet executes it in `fullnode/mainnet/src/hacd.rs`.
 pub const KIND_HACD_MINT: u16 = 4;
 
 /// Live kind of `AssetCreate`.

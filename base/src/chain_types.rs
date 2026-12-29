@@ -41,7 +41,7 @@ pub type BlockPkgOf<T> = types::BlockPkg<ActionOf<T>, PreludeOf<T>>;
 /// Explicit attributes on `engine`, `chain` or plain `node` entries override
 /// the default gate.
 ///
-/// For mainnet bindings, see `fullnodenext/mainnet/src/lib.rs`.
+/// For mainnet bindings, see `fullnode/mainnet/src/lib.rs`.
 #[macro_export]
 macro_rules! chain_types {
     (

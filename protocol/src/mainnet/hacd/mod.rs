@@ -2,7 +2,7 @@
 //! previous hash, nonce and address. The final message hash is present only
 //! when the number exceeds `HACD_CUSTOM_MESSAGE_AFTER`.
 //!
-//! The mainnet action set binds execution in `fullnodenext/mainnet/src/hacd.rs`.
+//! The mainnet action set binds execution in `fullnode/mainnet/src/hacd.rs`.
 
 use field::{
     Address, Decode, DiamondName, DiamondNumber, Encode, FieldCodec, Fixed8, Hash, Reader,
