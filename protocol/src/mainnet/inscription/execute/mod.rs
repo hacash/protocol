@@ -2,9 +2,10 @@
 
 use super::records::{
     add_dia_insc_u8, add_diamond_insc_burn_count, check_inscription_cooldown,
-    check_inscription_index, create_diamond_inscript, diamond_readable, engraved_clean_one_diamond,
-    engraved_one_diamond, load_diamond_average_bid_burn_mei, load_diamond_for_inscription,
-    load_diamond_owner_for_inscription_index, saturating_sub_dia_insc_live_diamond,
+    check_inscription_index, create_diamond_inscript, diamond_readable,
+    load_diamond_average_bid_burn_mei, load_diamond_for_inscription,
+    load_diamond_owner_for_inscription_index, prepare_inscriptions,
+    saturating_sub_dia_insc_live_diamond,
 };
 use super::{
     check_inscription_content_with_rules, check_protocol_cost, HacdInscClean, HacdInscDrop,

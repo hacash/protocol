@@ -2,7 +2,7 @@
 
 use super::{
     add_dia_insc_u8, add_diamond_insc_burn_count, check_inscription_content_with_rules,
-    check_protocol_cost, engraved_one_diamond, load_diamond_for_inscription,
+    check_inscription_cooldown, check_protocol_cost, create_diamond_inscript, prepare_inscriptions,
     record_inscription_burn,
 };
 use crate::mainnet::params::InscriptionRules;
@@ -31,35 +31,40 @@ pub(in crate::mainnet::inscription) fn diamond_inscription_push(
         engraved_content,
     )?;
 
-    let mut ttcost = Amount::zero();
     let mut live_diamond_add = 0u64;
     {
         let mut state = MintState::wrap(ctx.layer());
-        for dia in diamonds.as_list() {
-            let prev_len = load_diamond_for_inscription(&mut state, dia, &env.address_policy)?
-                .inscripts
-                .length();
-            let cc = engraved_one_diamond(
-                &rules,
-                env.height,
-                &mut state,
-                &main_addr,
-                dia,
-                engraved_type,
-                engraved_content,
-                &env.address_policy,
-            )?;
-            ttcost = ttcost.add_mode_u64(&cc)?;
-            if prev_len == 0 {
-                live_diamond_add += 1;
-            }
-        }
-        if *pfee < ttcost {
-            return Err(sys::errf!(
-                "diamond inscription cost expected {:?} but got {:?}",
-                ttcost,
-                pfee
-            ));
+        let prepared = prepare_inscriptions(
+            &state,
+            &main_addr,
+            diamonds,
+            &env.address_policy,
+            pfee,
+            |dia, item, average| {
+                check_inscription_cooldown(
+                    &rules,
+                    item.prev_engraved_height.uint(),
+                    env.height,
+                    dia,
+                )?;
+                let len = item.inscripts.length();
+                if len >= rules.max_per_diamond {
+                    return Err(sys::errf!(
+                        "maximum inscriptions for one diamond is {}",
+                        rules.max_per_diamond
+                    ));
+                }
+                if len == 0 {
+                    live_diamond_add += 1;
+                }
+                item.prev_engraved_height = field::BlockHeight::from(env.height);
+                item.inscripts
+                    .push(create_diamond_inscript(engraved_type, engraved_content))?;
+                Ok(rules.append_cost(len, average))
+            },
+        )?;
+        for (dia, item) in diamonds.as_list().iter().zip(prepared) {
+            state.diamond_set(dia, &item);
         }
         add_dia_insc_u8(
             &mut state,

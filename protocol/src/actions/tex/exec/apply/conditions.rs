@@ -53,7 +53,9 @@ pub(super) fn zhu_at_least(ctx: &mut dyn Ledger, authorizer: &Address, haczhu: &
 
 pub(super) fn zhu_eq(ctx: &mut dyn Ledger, authorizer: &Address, haczhu: &Fold64) -> Rerr {
     let balance = balance_of(ctx, authorizer)?;
-    if field::Amount::zhu(haczhu.uint()) == balance.hacash {
+    let target = field::Amount::zhu(haczhu.uint());
+    // Amount equality compares encodings. Use the same numeric order as the bounds.
+    if target.cmp(&balance.hacash).is_eq() {
         Ok(())
     } else {
         Err(sys::errf!("cell condition zhu check failed"))

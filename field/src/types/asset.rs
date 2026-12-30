@@ -81,7 +81,7 @@ impl AssetAmt {
             .amount
             .uint()
             .checked_sub(other.amount.uint())
-            .ok_or_else(|| sys::Error::revert("asset amount is insufficient"))?;
+            .ok_or_else(|| sys::Error::fault("asset amount sub underflow"))?;
         Self {
             serial: self.serial,
             amount: Fold64::from(amount)?,

@@ -5,6 +5,8 @@
 #[cfg(feature = "execute")]
 mod execute;
 #[cfg(feature = "execute")]
+pub use execute::diamond_form;
+#[cfg(feature = "execute")]
 pub(crate) use execute::diamonds_transfer;
 
 use base::action::AddrOrPtr;

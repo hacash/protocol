@@ -2,7 +2,7 @@
 
 use super::{protocol_params_of, tex_check_asset_serial, CELL_ZHU_MAX};
 use base::corestate::{
-    asset_add, asset_sub, check_diamonds_ownership, hac_add, hac_sub, sat_add, sat_sub,
+    asset_add, asset_sub, check_diamond_payment, hac_add, hac_sub, sat_add, sat_sub,
 };
 use base::Ledger;
 use field::{Address, Fold64};
@@ -76,9 +76,10 @@ pub(super) fn dia_pay(
     // pay-records; settlement delivers the diamonds.
     let params = protocol_params_of(ctx)?;
     let max = params.tex_diamond_pay_max as usize;
-    check_diamonds_ownership(ctx.layer(), authorizer, diamonds)?;
+    ctx.tex_ledger_mut_top()?.check_diamond_pay(diamonds, max)?;
+    let form = crate::transfer::diamond_form(ctx)?;
+    check_diamond_payment(ctx.layer(), authorizer, diamonds, form)?;
     let table = ctx.tex_ledger_mut_top()?;
-    table.ensure_open()?;
     base::tex_ledger::book_diamond_pay(table, authorizer, diamonds, max)
 }
 
@@ -98,7 +99,6 @@ pub(super) fn dia_get(ctx: &mut dyn Ledger, authorizer: &Address, dianum: &u32) 
 }
 
 pub(super) fn asset_pay(ctx: &mut dyn Ledger, authorizer: &Address, asset: &AssetAmt) -> Rerr {
-    tex_check_asset_serial(ctx, asset.serial)?;
     asset_sub(ctx.layer(), authorizer, asset)?;
     let table = ctx.tex_ledger_mut_top()?;
     table.ensure_open()?;

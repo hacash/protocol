@@ -27,7 +27,8 @@ pub enum TexCell {
     CondZhuAtMost { haczhu: Fold64 },
     /// Require HAC balance at least `haczhu`.
     CondZhuAtLeast { haczhu: Fold64 },
-    /// Require HAC balance equal to `haczhu`.
+    /// Require exactly `haczhu` zhu by numeric value, regardless of the
+    /// balance's decimal encoding. Any fractional zhu counts toward the comparison.
     CondZhuEq { haczhu: Fold64 },
     /// Require SAT balance at most `satoshi`.
     CondSatAtMost { satoshi: Fold64 },

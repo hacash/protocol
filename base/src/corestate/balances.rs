@@ -246,6 +246,20 @@ pub fn sat_transfer(
     Ok(vec![])
 }
 
+/// Require an issued serial for payment. BalanceFloor is a quantity query.
+pub fn check_asset_issued(layer: &dyn crate::state::StateRead, serial: field::Fold64) -> Ret<()> {
+    if serial.is_zero() {
+        return Err(errf!("asset serial cannot be zero"));
+    }
+    let Some(record) = super::CoreStateRead::wrap(layer).asset(&serial)? else {
+        return Err(errf!("asset <{}> does not exist", serial.uint()));
+    };
+    if record.serial != serial {
+        return Err(errf!("asset <{}> issuance serial mismatch", serial.uint()));
+    }
+    Ok(())
+}
+
 fn check_asset_nonzero(asset: &AssetAmt, what: &str) -> Ret<()> {
     if asset.amount.is_zero() {
         return Err(errf!("asset {} amount cannot be empty", what));
@@ -271,6 +285,7 @@ pub fn asset_add(layer: &mut dyn StateLayer, addr: &Address, asset: &AssetAmt) -
 pub fn asset_sub(layer: &mut dyn StateLayer, addr: &Address, asset: &AssetAmt) -> Ret<AssetAmt> {
     check_asset_nonzero(asset, "sub")?;
     check_supported_address(layer.decode_context(), addr)?;
+    check_asset_issued(layer, asset.serial)?;
     let mut state = CoreState::wrap(layer);
     let mut balance = state.balance(addr)?.unwrap_or_default();
     let old = balance.asset_must(asset.serial)?;
@@ -290,6 +305,7 @@ pub fn asset_sub(layer: &mut dyn StateLayer, addr: &Address, asset: &AssetAmt) -
 pub fn asset_check(layer: &mut dyn StateLayer, addr: &Address, asset: &AssetAmt) -> Ret<AssetAmt> {
     check_asset_nonzero(asset, "check")?;
     check_supported_address(layer.decode_context(), addr)?;
+    check_asset_issued(layer, asset.serial)?;
     let state = CoreState::wrap(layer);
     if let Some(balance) = state.balance(addr)? {
         if let Some(old) = balance.asset(asset.serial) {

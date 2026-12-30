@@ -24,6 +24,9 @@ impl ChainAllow {
     }
 
     pub(super) fn check_chain_id(&self, cid: u32) -> Rerr {
+        if self.chains.as_list().is_empty() {
+            return Err(sys::errf!("ChainAllow requires at least one chain id"));
+        }
         if !self.chains.as_list().iter().any(|id| id.uint() == cid) {
             let cids = self
                 .chains

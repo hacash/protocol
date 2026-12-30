@@ -129,6 +129,45 @@ impl DiamondOwnedFrame {
         self.0.len() == Uint4::SIZE
     }
 
+    /// Verify only the names involved in this operation, in one pass over
+    /// the account. The scratch map is bounded by the request, not the account.
+    pub fn check_batch(
+        &self,
+        count: usize,
+        names: &[DiamondName],
+        belongs: impl Fn(usize) -> bool,
+    ) -> Ret<()> {
+        let bytes = &self.0[Uint4::SIZE..];
+        if count.checked_mul(DiamondName::SIZE) != Some(bytes.len()) {
+            return errf!("diamond owned form length disagrees with balance");
+        }
+        let filter = NameFilter::for_scan(count, names);
+        let mut expected: std::collections::HashMap<_, _> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (*name, belongs(i)))
+            .collect();
+        for chunk in bytes.chunks_exact(DiamondName::SIZE) {
+            let name = DiamondName::from(chunk.try_into().expect("fixed diamond name"));
+            if filter.as_ref().is_some_and(|f| !f.may_contain(&name)) {
+                continue;
+            }
+            if let Some(required) = expected.get_mut(&name) {
+                if !*required {
+                    return errf!(
+                        "unexpected or repeated diamond {} in owned form",
+                        name.to_readable()
+                    );
+                }
+                *required = false;
+            }
+        }
+        if expected.values().any(|required| *required) {
+            return errf!("diamond names not found in owned form");
+        }
+        Ok(())
+    }
+
     pub fn push_one(&mut self, name: &DiamondName) -> Ret<()> {
         Names::<{ Uint4::SIZE }>(&mut self.0).push_one(name)
     }

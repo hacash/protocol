@@ -3,10 +3,8 @@ use sys::Ret;
 
 use base::params::ParamSection;
 
-/// Upgrade-flags bit that turns ON the diamond owned-form records
-/// (`0x10 ‖ address` table, old `diamond_form_flag`).
-///
-/// The chain sets bit 1 in its height-dependent upgrade flags.
+/// Legacy bit retained in the chain flag set. Mint and transfer both use
+/// the configured ProtocolParams::diamond_form_flag mask for the owned form.
 pub const UPGRADE_DIAMOND_FORM: u8 = 1;
 
 /// HACD inscription rules (section `"mint.inscription_rules"`; old

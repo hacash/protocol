@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use field::{Address, AssetAmt, DiamondName, DiamondNameListMax200};
 use sys::{errf, Ret};
 
-use crate::corestate::check_diamonds_ownership;
+use crate::corestate::check_diamond_payment;
 use crate::state::StateLayer;
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -59,7 +59,8 @@ pub fn record_diamond_pay(
     names: &DiamondNameListMax200,
     max_diamonds: usize,
 ) -> Ret<()> {
-    check_diamonds_ownership(layer, payer, names)?;
+    tex.check_diamond_pay(names, max_diamonds)?;
+    check_diamond_payment(layer, payer, names, false)?;
     book_diamond_pay(tex, payer, names, max_diamonds)
 }
 
@@ -72,37 +73,53 @@ pub fn book_diamond_pay(
     names: &DiamondNameListMax200,
     max_diamonds: usize,
 ) -> Ret<()> {
-    let n = names.length() as i32;
-    let Some(newdia) = tex.dia.checked_add(n) else {
-        return Err(errf!("cell state diamond record overflow"));
-    };
-    let Some(new_len) = tex.diamonds.len().checked_add(names.length()) else {
-        return Err(errf!("tex diamond pay record overflow"));
-    };
-    if new_len > max_diamonds {
-        return Err(errf!("tex diamond pay exceeds {} diamonds", max_diamonds));
-    }
+    let newdia = tex.check_diamond_pay(names, max_diamonds)?;
+    let next = tex
+        .dia_pay_pending
+        .get(payer)
+        .copied()
+        .unwrap_or(0)
+        .checked_add(names.length())
+        .ok_or_else(|| errf!("tex diamond pay pending overflow"))?;
     for name in names.as_list() {
-        if !tex.dia_recorded.insert(*name) {
-            return Err(errf!(
-                "diamond {} is already recorded for settlement",
-                name.to_readable()
-            ));
-        }
+        tex.dia_recorded.insert(*name);
         tex.diamonds.push((*payer, *name));
     }
     tex.dia = newdia;
-    // Successful record only: failed cells revert the whole transaction, but
-    // the O(1) pending total must never run ahead of the ordered records.
-    let pending = tex.dia_pay_pending.entry(*payer).or_insert(0);
-    let Some(next) = pending.checked_add(names.length()) else {
-        return Err(errf!("tex diamond pay pending overflow"));
-    };
-    *pending = next;
+    tex.dia_pay_pending.insert(*payer, next);
     Ok(())
 }
 
 impl TexLedger {
+    /// Check booking constraints before ownership can produce a soft failure.
+    pub fn check_diamond_pay(
+        &self,
+        names: &DiamondNameListMax200,
+        max_diamonds: usize,
+    ) -> Ret<i32> {
+        self.ensure_open()?;
+        let n = names.check()?;
+        let len = self
+            .diamonds
+            .len()
+            .checked_add(n)
+            .ok_or_else(|| errf!("tex diamond pay record overflow"))?;
+        if len > max_diamonds {
+            return Err(errf!("tex diamond pay exceeds {} diamonds", max_diamonds));
+        }
+        for name in names.as_list() {
+            if self.dia_recorded.contains(name) {
+                return Err(errf!(
+                    "diamond {} is already recorded for settlement",
+                    name.to_readable()
+                ));
+            }
+        }
+        self.dia
+            .checked_add(n as i32)
+            .ok_or_else(|| errf!("cell state diamond record overflow"))
+    }
+
     pub fn record_diamond_get(
         &mut self,
         addr: Address,

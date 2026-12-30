@@ -1,6 +1,6 @@
 //! Resolve directed transfer endpoints and record the pair for the receipt.
 
-use super::{tex_check_asset_serial, CELL_ZHU_MAX};
+use super::CELL_ZHU_MAX;
 use crate::transfer::diamonds_transfer;
 use base::corestate::{asset_add, asset_sub, hac_add, hac_sub, sat_add, sat_sub};
 use base::Ledger;
@@ -183,7 +183,6 @@ pub(super) fn asset_pay(
     let target = ctx.resolve(to)?;
     check_direct_endpoint(authorizer, &target, &ctx.env().address_policy)?;
     *direct = Some((*authorizer, target));
-    tex_check_asset_serial(ctx, asset.serial)?;
     asset_sub(ctx.layer(), authorizer, asset)?;
     asset_add(ctx.layer(), &target, asset)?;
     Ok(())
@@ -200,7 +199,6 @@ pub(super) fn asset_get(
     let source = ctx.resolve(from)?;
     check_direct_endpoint(authorizer, &source, &ctx.env().address_policy)?;
     *direct = Some((source, *authorizer));
-    tex_check_asset_serial(ctx, asset.serial)?;
     asset_sub(ctx.layer(), &source, asset)?;
     asset_add(ctx.layer(), authorizer, asset)?;
     Ok(())

@@ -90,12 +90,21 @@ impl PayloadDecoder<'_> {
                 let payer = self.get_address(input)?;
                 let escrow: Amount = get_field(input)?;
                 let burned: Amount = get_field(input)?;
-                let refund = if get_bool(input)? {
-                    get_field(input)?
+                let explicit = get_bool(input)?;
+                if escrow.is_negative() || burned.is_negative() || burned > escrow {
+                    return Err(invalid("invalid gas escrow or burn"));
+                }
+                let expected = escrow
+                    .sub_exact(&burned)
+                    .map_err(|_| invalid("invalid derived gas refund"))?;
+                let refund = if explicit {
+                    let amount: Amount = get_field(input)?;
+                    if amount.is_negative() || !amount.cmp(&expected).is_eq() {
+                        return Err(invalid("gas refund does not balance escrow"));
+                    }
+                    amount
                 } else {
-                    escrow
-                        .sub_mode_u128(&burned)
-                        .map_err(|_| invalid("invalid derived gas refund"))?
+                    expected
                 };
                 EventData::GasFee {
                     payer,

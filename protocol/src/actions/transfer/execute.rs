@@ -16,26 +16,10 @@ use base::action::{
 use base::corestate::{asset_transfer, hac_transfer, hacd_transfer, sat_transfer};
 use base::ledger::Ledger;
 
-/// Named diamond moves are user-to-user: every `privkey_unknown` recipient,
-/// including the blackhole and the TEX settlement address, is rejected
-/// (old `exec/apply.rs::check_diamond_recipient`).
-pub(crate) fn check_diamond_recipient(
-    to: &field::Address,
-    policy: &chain_policy::ChainPolicy,
-) -> sys::Rerr {
-    if policy.is_unknown(&to) {
-        return Err(sys::errf!(
-            "cannot transfer diamond to system address {}",
-            to.to_readable()
-        ));
-    }
-    Ok(())
-}
-
 /// Whether the named-diamond owned-list maintenance is active: the
 /// consensus-flag mask comes from the caller-passed params, the flag set
 /// from the injected env (old `exec/apply.rs::diamond_form`).
-pub(crate) fn diamond_form(ctx: &dyn Ledger) -> Ret<bool> {
+pub fn diamond_form(ctx: &dyn Ledger) -> Ret<bool> {
     let params = ctx.params().get_shared::<ProtocolParams>()?;
     Ok(ctx.env().flags.0 & params.diamond_form_flag != 0)
 }
@@ -49,7 +33,6 @@ pub(crate) fn diamonds_transfer(
     to: &field::Address,
     diamonds: &DiamondNameListMax200,
 ) -> Ret<Vec<u8>> {
-    check_diamond_recipient(to, &ctx.env().address_policy)?;
     let form = diamond_form(ctx)?;
     hacd_transfer(ctx.layer(), from, to, diamonds, form)
 }

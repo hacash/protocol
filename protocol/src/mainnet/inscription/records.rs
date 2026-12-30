@@ -1,10 +1,11 @@
 //! Read and update individual diamond records and validate ownership, cooldown and indexes.
 
-use super::clean_protocol_cost;
 use crate::mainnet::params::InscriptionRules;
 use crate::mainnet::state::{with_mint_total, MintState};
-use base::corestate::{total_add_amount_238, total_add_u8};
-use field::{Amount, BlockHeight, BytesW1, DiamondInscript, DiamondName, DiamondSto, Uint1};
+use base::corestate::{
+    check_diamond_owner, load_diamond, total_add_amount_238, total_add_u8, DiamondBatch,
+};
+use field::{Amount, BytesW1, DiamondInscript, DiamondName, DiamondSto, Uint1};
 use sys::{Rerr, Ret};
 
 pub(super) fn create_diamond_inscript(engraved_type: u8, content: &BytesW1) -> DiamondInscript {
@@ -33,64 +34,48 @@ fn check_inscription_owner_privakey(
     Ok(())
 }
 
-fn check_diamond_status(
-    state: &mut MintState,
-    owner: &field::Address,
-    diamond: &DiamondName,
-    policy: &chain_policy::ChainPolicy,
-) -> Ret<DiamondSto> {
-    check_inscription_owner_privakey(owner, diamond, policy)?;
-    let Some(diaitem) = state.read().diamond(diamond)? else {
-        return Err(sys::errf!(
-            "diamond status {} not found",
-            diamond_readable(diamond)
-        ));
-    };
-    if diaitem.status != field::Uint1::from(1) {
-        return Err(sys::revertf!(
-            "diamond {} has been mortgaged and cannot be transferred",
-            diamond_readable(diamond)
-        ));
-    }
-    if *owner != diaitem.address {
-        return Err(sys::revertf!(
-            "diamond {} does not belong to address {}",
-            diamond_readable(diamond),
-            owner.to_readable()
-        ));
-    }
-    Ok(diaitem)
-}
-
-fn check_diamond_status_for_inscription(
-    state: &mut MintState,
-    owner: &field::Address,
-    diamond: &DiamondName,
-    policy: &chain_policy::ChainPolicy,
-) -> Ret<DiamondSto> {
-    check_inscription_owner_privakey(owner, diamond, policy)?;
-    check_diamond_status(state, owner, diamond, policy)
-}
-
 pub(super) fn load_diamond_for_inscription(
-    state: &mut MintState,
+    state: &MintState,
     diamond: &DiamondName,
     policy: &chain_policy::ChainPolicy,
 ) -> Ret<DiamondSto> {
-    let Some(diasto) = state.read().diamond(diamond)? else {
+    let item = load_diamond(state.0, diamond)?;
+    check_inscription_owner_privakey(&item.address, diamond, policy)?;
+    Ok(item)
+}
+
+/// Push and clean require the main address to own the entire batch.
+/// Stage the modified records and price before updating the ledger.
+pub(super) fn prepare_inscriptions(
+    state: &MintState,
+    owner: &field::Address,
+    diamonds: &field::DiamondNameListMax200,
+    policy: &chain_policy::ChainPolicy,
+    fee: &Amount,
+    mut prepare: impl FnMut(&DiamondName, &mut DiamondSto, u16) -> Ret<Amount>,
+) -> Ret<Vec<DiamondSto>> {
+    let mut batch = DiamondBatch::default();
+    let mut prepared = Vec::with_capacity(diamonds.length());
+    let mut cost = Amount::zero();
+    for name in diamonds.as_list() {
+        let Some(mut item) = batch.inspect(load_diamond_for_inscription(state, name, policy))?
+        else {
+            continue;
+        };
+        batch.inspect(check_diamond_owner(&item, owner, name))?;
+        let average = load_diamond_average_bid_burn_mei(state, name)?;
+        cost = cost.add_mode_u64(&prepare(name, &mut item, average)?)?;
+        prepared.push(item);
+    }
+    if *fee < cost {
         return Err(sys::errf!(
-            "diamond status {} not found",
-            diamond_readable(diamond)
-        ));
-    };
-    check_inscription_owner_privakey(&diasto.address, diamond, policy)?;
-    if diasto.status != field::Uint1::from(1) {
-        return Err(sys::errf!(
-            "diamond {} has been mortgaged and cannot operate inscription",
-            diamond_readable(diamond)
+            "diamond inscription cost expected {:?} but got {:?}",
+            cost,
+            fee
         ));
     }
-    Ok(diasto)
+    batch.finish()?;
+    Ok(prepared)
 }
 
 pub(super) fn check_inscription_cooldown(
@@ -111,7 +96,7 @@ pub(super) fn check_inscription_cooldown(
 }
 
 pub(super) fn load_diamond_average_bid_burn_mei(
-    state: &mut MintState,
+    state: &MintState,
     diamond: &DiamondName,
 ) -> Ret<u16> {
     let Some(diaslt) = state.read().diamond_smelt(diamond)? else {
@@ -211,69 +196,4 @@ pub(super) fn saturating_sub_dia_insc_live_diamond(state: &mut MintState, sub: u
             .ok_or_else(|| sys::Error::fault("dia_insc_live_diamond overflow"))?;
         Ok(())
     })
-}
-
-pub(super) fn engraved_one_diamond(
-    rules: &InscriptionRules,
-    pending_height: u64,
-    state: &mut MintState,
-    addr: &field::Address,
-    diamond: &DiamondName,
-    engraved_type: u8,
-    content: &BytesW1,
-    policy: &chain_policy::ChainPolicy,
-) -> Ret<Amount> {
-    let mut diasto = check_diamond_status_for_inscription(state, addr, diamond, policy)?;
-    check_inscription_cooldown(
-        rules,
-        diasto.prev_engraved_height.uint(),
-        pending_height,
-        diamond,
-    )?;
-    let haveng = diasto.inscripts.length();
-    if haveng >= rules.max_per_diamond {
-        return Err(sys::errf!(
-            "maximum inscriptions for one diamond is {}",
-            rules.max_per_diamond
-        ));
-    }
-    let Some(diaslt) = state.read().diamond_smelt(diamond)? else {
-        return Err(sys::errf!(
-            "diamond {} not found",
-            diamond_readable(diamond)
-        ));
-    };
-    let cost = rules.append_cost(haveng, diaslt.average_bid_burn.uint());
-    diasto.prev_engraved_height = BlockHeight::from(pending_height);
-    diasto
-        .inscripts
-        .push(create_diamond_inscript(engraved_type, content))?;
-    state.diamond_set(diamond, &diasto);
-    Ok(cost)
-}
-
-pub(super) fn engraved_clean_one_diamond(
-    state: &mut MintState,
-    addr: &field::Address,
-    diamond: &DiamondName,
-    policy: &chain_policy::ChainPolicy,
-) -> Ret<Amount> {
-    let mut diasto = check_diamond_status_for_inscription(state, addr, diamond, policy)?;
-    let Some(diaslt) = state.read().diamond_smelt(diamond)? else {
-        return Err(sys::errf!(
-            "diamond {} not found",
-            diamond_readable(diamond)
-        ));
-    };
-    if diasto.inscripts.length() == 0 {
-        return Err(sys::errf!(
-            "cannot find any inscriptions in HACD {}",
-            diamond_readable(diamond)
-        ));
-    }
-    let cost = clean_protocol_cost(diaslt.average_bid_burn.uint());
-    diasto.prev_engraved_height = BlockHeight::from(0);
-    diasto.inscripts = Default::default();
-    state.diamond_set(diamond, &diasto);
-    Ok(cost)
 }

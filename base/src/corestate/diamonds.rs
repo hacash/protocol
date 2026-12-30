@@ -1,13 +1,14 @@
 //! Diamond ownership, per-account counts and the optional ownership index.
 
 use super::{
-    blackhole_engulf, check_supported_address, diamond_key, total_record_blackhole_hacd, CoreState,
+    blackhole_engulf, check_supported_address, total_record_blackhole_hacd, CoreState,
+    CoreStateRead,
 };
-use crate::state::StateLayer;
+use crate::state::{StateLayer, StateRead};
 
 use field::{
-    Address, DiamondName, DiamondNameListMax200, DiamondNameListMax60000, DiamondNumber,
-    DiamondNumberAuto, DiamondSto, Encode, ToJSON, Uint1,
+    Address, Balance, DiamondName, DiamondNameListMax200, DiamondNameListMax60000, DiamondNumber,
+    DiamondNumberAuto, DiamondOwnedFrame, DiamondSto, ToJSON, Uint1,
 };
 use sys::{errf, revertf, Ret};
 
@@ -26,7 +27,8 @@ pub fn hacd_add(
         .uint()
         .checked_add(hacd.uint())
         .ok_or_else(|| sys::Error::fault("diamond add overflow"))?;
-    let next = DiamondNumber::from(sum);
+    let next = DiamondNumber::from_checked(sum)
+        .ok_or_else(|| sys::Error::fault("diamond add overflow"))?;
     balance.diamond = DiamondNumberAuto::from_diamond(&next);
     state.balance_set(addr, &balance);
     if blackhole_engulf(&mut state, addr)? {
@@ -67,43 +69,65 @@ fn check_move_endpoints(layer: &dyn StateLayer, from: &Address, to: &Address) ->
     Ok(())
 }
 
-/// Check-only ownership query: every named diamond must exist, be unmortgaged
-/// and belong to `owner`. Moves nothing.
-pub fn check_diamonds_ownership(
-    layer: &mut dyn StateLayer,
-    owner: &Address,
-    diamonds: &DiamondNameListMax200,
-) -> Ret<()> {
-    for name in diamonds.as_list() {
-        check_diamond_status(layer, owner, name)?;
+/// A valid, unminted name is unavailable. A mint record without a
+/// corresponding primary record is a state inconsistency.
+pub fn load_diamond(layer: &dyn StateRead, name: &DiamondName) -> Ret<DiamondSto> {
+    DiamondName::check_bytes(name.as_ref())?;
+    let state = CoreStateRead::wrap(layer);
+    let Some(item) = state.diamond(name)? else {
+        if state.diamond_smelt(name)?.is_some() {
+            return Err(errf!(
+                "minted diamond {} has no ownership record",
+                name.to_readable()
+            ));
+        }
+        return Err(revertf!("diamond status {} not found", name.to_readable()));
+    };
+    // There is currently no defined mortgage or other lock code.
+    if item.status != DIAMOND_STATUS_NORMAL {
+        return Err(errf!(
+            "diamond {} has unknown status {}",
+            name.to_readable(),
+            item.status.uint()
+        ));
+    }
+    Ok(item)
+}
+
+pub fn check_diamond_owner(item: &DiamondSto, owner: &Address, name: &DiamondName) -> Ret<()> {
+    if item.address != *owner {
+        return Err(revertf!(
+            "diamond {} does not belong to address {}",
+            name.to_readable(),
+            owner.to_readable()
+        ));
     }
     Ok(())
 }
 
-/// Named diamond transfer: per-name ownership, optional owned-list, then
-/// count. The recipient guard (no system addresses) lives in the protocol
-/// apply path (old `protocol::exec::apply::diamonds_transfer`).
-pub fn hacd_transfer(
-    layer: &mut dyn StateLayer,
-    from: &Address,
-    to: &Address,
-    diamonds: &DiamondNameListMax200,
-    diamond_form: bool,
-) -> Ret<Vec<u8>> {
-    let dianum = diamonds.check()?;
-    // A checked list is nonempty. Keep endpoint errors before the first
-    // read, then check and write each diamond in the original order.
-    check_move_endpoints(layer, from, to)?;
-    for name in diamonds.as_list() {
-        move_between_checked_endpoints(layer, from, to, name)?;
+/// Defer only business rejections during a read-only batch inspection.
+/// An independent hard error must be visible whichever name was listed first.
+#[derive(Default)]
+#[must_use]
+pub struct DiamondBatch {
+    rejection: Option<sys::Error>,
+}
+
+impl DiamondBatch {
+    pub fn inspect<T>(&mut self, result: Ret<T>) -> Ret<Option<T>> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.is_revert() => {
+                self.rejection.get_or_insert(error);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
-    if diamond_form {
-        diamond_owned_move(layer, from, to, diamonds)?;
+
+    pub fn finish(self) -> Ret<()> {
+        self.rejection.map_or(Ok(()), Err)
     }
-    let count = DiamondNumber::from(dianum as u32);
-    hacd_sub(layer, from, &count)?;
-    hacd_add(layer, to, &count)?;
-    Ok(vec![])
 }
 
 pub fn check_diamond_status(
@@ -112,35 +136,188 @@ pub fn check_diamond_status(
     hacd_name: &DiamondName,
 ) -> Ret<DiamondSto> {
     check_supported_address(layer.decode_context(), addr_from)?;
-    let item = CoreState::wrap(layer).diamond(hacd_name)?;
-    validate_owned_diamond(item, addr_from, hacd_name)
+    let item = load_diamond(layer, hacd_name)?;
+    check_diamond_owner(&item, addr_from, hacd_name)?;
+    Ok(item)
 }
 
-fn validate_owned_diamond(
-    item: Option<DiamondSto>,
-    addr_from: &Address,
-    hacd_name: &DiamondName,
-) -> Ret<DiamondSto> {
-    let Some(diaitem) = item else {
+fn inspect_payment(
+    layer: &dyn StateRead,
+    owner: &Address,
+    names: &[DiamondName],
+) -> Ret<(DiamondBatch, Vec<Option<DiamondSto>>)> {
+    let mut batch = DiamondBatch::default();
+    let mut records = Vec::with_capacity(names.len());
+    for name in names {
+        let item = batch.inspect(load_diamond(layer, name))?;
+        if let Some(item) = &item {
+            batch.inspect(check_diamond_owner(item, owner, name))?;
+        }
+        records.push(item);
+    }
+    Ok((batch, records))
+}
+
+struct DiamondAccount {
+    balance: Balance,
+    count: u32,
+    owned: Option<DiamondOwnedFrame>,
+}
+
+impl DiamondAccount {
+    fn read(
+        state: &CoreState,
+        addr: &Address,
+        names: &[DiamondName],
+        records: &[Option<DiamondSto>],
+        form: bool,
+    ) -> Ret<Self> {
+        let balance = state.balance(addr)?.unwrap_or_default();
+        let count = balance.diamond.to_diamond()?.uint();
+        // A wrong-owner name does not consume the payer's count.
+        let belongs = |i: usize| {
+            records[i]
+                .as_ref()
+                .is_some_and(|item| item.address == *addr)
+        };
+        let matched = (0..names.len()).filter(|&i| belongs(i)).count();
+        if matched > count as usize {
+            return Err(errf!(
+                "diamond balance inconsistent with confirmed ownership"
+            ));
+        }
+        let owned = if form {
+            let frame = state.diamond_owned_for_append(addr, names.len())?;
+            frame.check_batch(count as usize, names, belongs)?;
+            Some(frame)
+        } else {
+            None
+        };
+        Ok(Self {
+            balance,
+            count,
+            owned,
+        })
+    }
+
+    fn set_count(&mut self, count: u32) -> Ret<()> {
+        let number = DiamondNumber::from_checked(count)
+            .ok_or_else(|| sys::Error::fault("diamond count overflow"))?;
+        self.balance.diamond = DiamondNumberAuto::from_diamond(&number);
+        Ok(())
+    }
+
+    fn write_index(&mut self, state: &mut CoreState, addr: &Address) {
+        if let Some(frame) = self.owned.take() {
+            if frame.is_empty() {
+                state.diamond_owned_del(addr);
+            } else {
+                state.put_diamond_owned(addr, frame);
+            }
+        }
+    }
+}
+
+/// Ownership-only callers have no index policy. Ledger payments also check
+/// the payer's count and, when enabled, its named ownership index.
+pub fn check_diamonds_ownership(
+    layer: &mut dyn StateLayer,
+    owner: &Address,
+    diamonds: &DiamondNameListMax200,
+) -> Ret<()> {
+    diamonds.check()?;
+    check_supported_address(layer.decode_context(), owner)?;
+    let (batch, _) = inspect_payment(layer, owner, diamonds.as_list())?;
+    batch.finish()
+}
+
+pub fn check_diamond_payment(
+    layer: &mut dyn StateLayer,
+    owner: &Address,
+    diamonds: &DiamondNameListMax200,
+    form: bool,
+) -> Ret<()> {
+    diamonds.check()?;
+    check_supported_address(layer.decode_context(), owner)?;
+    let names = diamonds.as_list();
+    let (batch, records) = inspect_payment(layer, owner, names)?;
+    DiamondAccount::read(&CoreState::wrap(layer), owner, names, &records, form)?;
+    batch.finish()
+}
+
+/// TEX may split a single payment into multiple FIFO segments. The
+/// read-only pass validates the same two accounts as the final transfer.
+pub fn check_diamond_delivery(
+    layer: &mut dyn StateLayer,
+    from: &Address,
+    to: &Address,
+    diamonds: &DiamondNameListMax200,
+    form: bool,
+) -> Ret<()> {
+    if from == to {
+        return check_diamond_payment(layer, from, diamonds, form);
+    }
+    inspect_transfer(layer, from, to, diamonds, form).map(|_| ())
+}
+
+fn inspect_transfer(
+    layer: &mut dyn StateLayer,
+    from: &Address,
+    to: &Address,
+    diamonds: &DiamondNameListMax200,
+    diamond_form: bool,
+) -> Ret<(Vec<DiamondSto>, DiamondAccount, DiamondAccount)> {
+    let n = diamonds.check()? as u32;
+    check_move_endpoints(layer, from, to)?;
+    if layer.decode_context().address_policy.is_unknown(to) {
         return Err(errf!(
-            "diamond status {} not found",
-            String::from_utf8_lossy(hacd_name.as_ref())
-        ));
-    };
-    if diaitem.status != DIAMOND_STATUS_NORMAL {
-        return Err(revertf!(
-            "diamond {} has been mortgaged and cannot be transferred",
-            String::from_utf8_lossy(hacd_name.as_ref())
+            "cannot transfer diamond to system address {}",
+            to.to_readable()
         ));
     }
-    if *addr_from != diaitem.address {
-        return Err(revertf!(
-            "diamond {} does not belong to address {}",
-            String::from_utf8_lossy(hacd_name.as_ref()),
-            addr_from.to_readable()
-        ));
+    let names = diamonds.as_list();
+    let (batch, records) = inspect_payment(layer, from, names)?;
+    let state = CoreState::wrap(layer);
+    let mut payer = DiamondAccount::read(&state, from, names, &records, diamond_form)?;
+    let mut recipient = DiamondAccount::read(&state, to, names, &records, diamond_form)?;
+    batch.finish()?;
+
+    let records = records
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| errf!("incomplete diamond transfer"))?;
+    payer.set_count(payer.count - n)?;
+    recipient.set_count(recipient.count + n)?;
+    Ok((records, payer, recipient))
+}
+
+/// Prepare the entire transfer before writing any record. Preserve the
+/// sender's swap removal and the recipient's original request order.
+pub fn hacd_transfer(
+    layer: &mut dyn StateLayer,
+    from: &Address,
+    to: &Address,
+    diamonds: &DiamondNameListMax200,
+    diamond_form: bool,
+) -> Ret<Vec<u8>> {
+    let (records, mut payer, mut recipient) =
+        inspect_transfer(layer, from, to, diamonds, diamond_form)?;
+    if let Some(index) = &mut payer.owned {
+        index.remove(diamonds)?;
     }
-    Ok(diaitem)
+    if let Some(index) = &mut recipient.owned {
+        index.push(diamonds)?;
+    }
+    let mut state = CoreState::wrap(layer);
+    for (name, mut item) in diamonds.as_list().iter().zip(records) {
+        item.address = *to;
+        state.diamond_set(name, &item);
+    }
+    payer.write_index(&mut state, from);
+    recipient.write_index(&mut state, to);
+    state.balance_set(from, &payer.balance);
+    state.balance_set(to, &recipient.balance);
+    Ok(vec![])
 }
 
 pub fn hacd_move_one_diamond(
@@ -150,34 +327,9 @@ pub fn hacd_move_one_diamond(
     hacd_name: &DiamondName,
 ) -> Ret<()> {
     check_move_endpoints(layer, addr_from, addr_to)?;
-    move_between_checked_endpoints(layer, addr_from, addr_to, hacd_name)
-}
-
-fn move_between_checked_endpoints(
-    layer: &mut dyn StateLayer,
-    addr_from: &Address,
-    addr_to: &Address,
-    hacd_name: &DiamondName,
-) -> Ret<()> {
-    let key = diamond_key(hacd_name);
-    let raw = layer.get(&key)?;
-    let item = raw
-        .as_deref()
-        .map(|b| super::keys::decode_value(b, layer.decode_context()))
-        .transpose()?;
-    let mut diaitem = validate_owned_diamond(item, addr_from, hacd_name)?;
-    diaitem.address = *addr_to;
-
-    // Always encode the complete record, including height and inscriptions.
-    // Let the typed setter handle trailing bytes or a differently sized buffer.
-    let size = diaitem.size();
-    if let Some(mut bytes) = raw.filter(|v| v.len() == size && v.capacity() == size) {
-        bytes.clear();
-        diaitem.encode_to(&mut bytes);
-        layer.set(&key, bytes);
-    } else {
-        CoreState::wrap(layer).diamond_set(hacd_name, &diaitem);
-    }
+    let mut item = check_diamond_status(layer, addr_from, hacd_name)?;
+    item.address = *addr_to;
+    CoreState::wrap(layer).diamond_set(hacd_name, &item);
     Ok(())
 }
 

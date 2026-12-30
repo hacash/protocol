@@ -23,58 +23,75 @@ fn diamond_inscription_move(this: &HacdInscMove, ctx: &mut dyn Ledger) -> Rerr {
     if this.from_diamond == this.to_diamond {
         return Err(sys::errf!("source and target HACD cannot be the same"));
     }
-    let (mut from_sto, mut to_sto, from_owner, to_owner, move_cost, from_len, to_len) = {
-        let mut state = MintState::wrap(ctx.layer());
-        let from_sto =
-            load_diamond_for_inscription(&mut state, &this.from_diamond, &env.address_policy)?;
-        let from_owner = from_sto.address;
-        let from_len = from_sto.inscripts.length();
-        check_inscription_index(&this.from_diamond, idx, from_len, "source ")?;
+    let mut batch = base::corestate::DiamondBatch::default();
+    let (from, to) = {
+        let state = MintState::wrap(ctx.layer());
+        let from = batch.inspect(load_diamond_for_inscription(
+            &state,
+            &this.from_diamond,
+            &env.address_policy,
+        ))?;
+        let to = batch.inspect(load_diamond_for_inscription(
+            &state,
+            &this.to_diamond,
+            &env.address_policy,
+        ))?;
+        (from, to)
+    };
+    // A missing endpoint cannot hide the other owner's signature or a
+    // malformed request against the other endpoint.
+    if let Some(item) = &from {
+        ctx.check_sign(&item.address)?;
+        check_inscription_index(&this.from_diamond, idx, item.inscripts.length(), "source ")?;
         check_inscription_cooldown(
             &rules,
-            from_sto.prev_engraved_height.uint(),
+            item.prev_engraved_height.uint(),
             env.height,
             &this.from_diamond,
         )?;
-        let to_sto =
-            load_diamond_for_inscription(&mut state, &this.to_diamond, &env.address_policy)?;
-        let to_owner = to_sto.address;
+    }
+    if let Some(item) = &to {
+        ctx.check_sign(&item.address)?;
         check_inscription_cooldown(
             &rules,
-            to_sto.prev_engraved_height.uint(),
+            item.prev_engraved_height.uint(),
             env.height,
             &this.to_diamond,
         )?;
-        if to_sto.inscripts.length() >= rules.max_per_diamond {
+        let len = item.inscripts.length();
+        if len >= rules.max_per_diamond {
             return Err(sys::errf!(
                 "target HACD {} inscriptions full (max {})",
                 diamond_readable(&this.to_diamond),
                 rules.max_per_diamond
             ));
         }
-        let to_len = to_sto.inscripts.length();
-        let avg_bid_burn_mei = load_diamond_average_bid_burn_mei(&mut state, &this.to_diamond)?;
-        let move_cost = rules.append_cost(to_len, avg_bid_burn_mei);
-        (
-            from_sto, to_sto, from_owner, to_owner, move_cost, from_len, to_len,
-        )
-    };
-    ctx.check_sign(&from_owner)?;
-    ctx.check_sign(&to_owner)?;
-    if *pfee < move_cost {
-        return Err(sys::errf!(
-            "inscription move cost expected {:?} but got {:?}",
-            move_cost,
-            pfee
-        ));
+        let average =
+            load_diamond_average_bid_burn_mei(&MintState::wrap(ctx.layer()), &this.to_diamond)?;
+        let move_cost = rules.append_cost(len, average);
+        if *pfee < move_cost {
+            return Err(sys::errf!(
+                "inscription move cost expected {:?} but got {:?}",
+                move_cost,
+                pfee
+            ));
+        }
     }
+    batch.finish()?;
+    let (Some(mut from_sto), Some(mut to_sto)) = (from, to) else {
+        return Err(sys::errf!("incomplete inscription transfer"));
+    };
+    let from_owner = from_sto.address;
+    let to_owner = to_sto.address;
+    let from_len = from_sto.inscripts.length();
+    let to_len = to_sto.inscripts.length();
     {
         let inscript = from_sto.inscripts.as_list()[idx].clone();
         from_sto.inscripts.drop(idx)?;
         from_sto.prev_engraved_height = BlockHeight::from(env.height);
+        to_sto.inscripts.push(inscript)?;
         let mut state = MintState::wrap(ctx.layer());
         state.diamond_set(&this.from_diamond, &from_sto);
-        to_sto.inscripts.push(inscript)?;
         to_sto.prev_engraved_height = BlockHeight::from(env.height);
         state.diamond_set(&this.to_diamond, &to_sto);
         add_diamond_insc_burn_count(&mut state, pfee)?;

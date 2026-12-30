@@ -15,12 +15,14 @@ mod totals;
 pub use reconciliation::HacReconciliation;
 
 pub use balances::{
-    asset_add, asset_check, asset_sub, asset_transfer, hac_add, hac_check, hac_miner_credit,
-    hac_protocol_burn, hac_sub, hac_transfer, sat_add, sat_check, sat_sub, sat_transfer,
+    asset_add, asset_check, asset_sub, asset_transfer, check_asset_issued, hac_add, hac_check,
+    hac_miner_credit, hac_protocol_burn, hac_sub, hac_transfer, sat_add, sat_check, sat_sub,
+    sat_transfer,
 };
 pub use diamonds::{
-    check_diamond_status, check_diamonds_ownership, diamond_owned_append, diamond_owned_move,
-    diamond_owned_push_one, hacd_add, hacd_move_one_diamond, hacd_sub, hacd_transfer,
+    check_diamond_delivery, check_diamond_owner, check_diamond_payment, check_diamond_status,
+    check_diamonds_ownership, diamond_owned_append, diamond_owned_move, diamond_owned_push_one,
+    hacd_add, hacd_move_one_diamond, hacd_sub, hacd_transfer, load_diamond, DiamondBatch,
     DIAMOND_STATUS_NORMAL,
 };
 pub use keys::{

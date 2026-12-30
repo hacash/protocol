@@ -1,13 +1,13 @@
 //! Validate and apply the inscription clean operation, including its burn and receipt.
 
 use super::{
-    add_dia_insc_u8, add_diamond_insc_burn_count, check_protocol_cost, engraved_clean_one_diamond,
-    insc_act_out, load_diamond_for_inscription, record_inscription_burn,
+    add_dia_insc_u8, add_diamond_insc_burn_count, check_protocol_cost, diamond_readable,
+    insc_act_out, prepare_inscriptions, record_inscription_burn,
     saturating_sub_dia_insc_live_diamond, HacdInscClean,
 };
+use crate::mainnet::inscription::clean_protocol_cost;
 use crate::mainnet::state::MintState;
 use base::{ActOut, ActionExec, Ledger};
-use field::Amount;
 use sys::{Rerr, Ret};
 
 fn diamond_inscription_clean(this: &HacdInscClean, ctx: &mut dyn Ledger) -> Rerr {
@@ -18,28 +18,33 @@ fn diamond_inscription_clean(this: &HacdInscClean, ctx: &mut dyn Ledger) -> Rerr
     ctx.check_sign(&main_addr)?;
     this.diamonds.check()?;
 
-    let mut ttcost = Amount::zero();
     let mut cleared_entries = 0u64;
     let mut cleared_diamonds = 0u64;
     {
         let mut state = MintState::wrap(ctx.layer());
-        for dia in this.diamonds.as_list() {
-            let prev_len = load_diamond_for_inscription(&mut state, dia, &env.address_policy)?
-                .inscripts
-                .length();
-            let cc = engraved_clean_one_diamond(&mut state, &main_addr, dia, &env.address_policy)?;
-            ttcost = ttcost.add_mode_u64(&cc)?;
-            cleared_entries += prev_len as u64;
-            if prev_len > 0 {
+        let prepared = prepare_inscriptions(
+            &state,
+            &main_addr,
+            &this.diamonds,
+            &env.address_policy,
+            pfee,
+            |dia, item, average| {
+                let len = item.inscripts.length();
+                if len == 0 {
+                    return Err(sys::errf!(
+                        "cannot find any inscriptions in HACD {}",
+                        diamond_readable(dia)
+                    ));
+                }
+                cleared_entries += len as u64;
                 cleared_diamonds += 1;
-            }
-        }
-        if *pfee < ttcost {
-            return Err(sys::errf!(
-                "diamond inscription cost expected {:?} but got {:?}",
-                ttcost,
-                pfee
-            ));
+                item.prev_engraved_height = field::BlockHeight::from(0);
+                item.inscripts = Default::default();
+                Ok(clean_protocol_cost(average))
+            },
+        )?;
+        for (dia, item) in this.diamonds.as_list().iter().zip(prepared) {
+            state.diamond_set(dia, &item);
         }
         add_diamond_insc_burn_count(&mut state, pfee)?;
         add_dia_insc_u8(&mut state, |t| &mut t.dia_insc_clean, 1, "dia_insc_clean")?;

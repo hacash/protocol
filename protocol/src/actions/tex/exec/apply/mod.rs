@@ -2,7 +2,7 @@
 
 use super::protocol_params_of;
 use crate::tex::TexCell;
-use base::corestate::CoreState;
+use base::corestate::check_asset_issued;
 use base::Ledger;
 use field::{Address, Fold64};
 use sys::{Rerr, Ret};
@@ -101,13 +101,7 @@ fn tex_check_asset_serial(ctx: &mut dyn Ledger, serial: Fold64) -> Rerr {
     if checked {
         return Ok(());
     }
-    let exist = {
-        let state = CoreState::wrap(ctx.layer());
-        state.asset(&serial)?.is_some()
-    };
-    if !exist {
-        return Err(sys::errf!("tex asset <{}> does not exist", serial.uint()));
-    }
+    check_asset_issued(ctx.layer(), serial)?;
     ctx.tex_ledger_mut_top()?.mark_asset_checked(serial.uint());
     Ok(())
 }

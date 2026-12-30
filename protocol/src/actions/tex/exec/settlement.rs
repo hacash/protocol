@@ -2,7 +2,7 @@
 
 use crate::receipt::EventData;
 use crate::transfer::diamonds_transfer;
-use base::corestate::check_diamonds_ownership;
+use base::corestate::{check_diamond_delivery, DiamondBatch};
 use base::{ExecFrom, ExecMode, TransferAsset};
 use field::{Address, DiamondName, DiamondNameListMax200};
 use sys::Rerr;
@@ -60,8 +60,7 @@ pub(crate) fn do_settlement(ledger: &mut dyn base::Ledger) -> Rerr {
         // Deferred clearing: the pay-records never moved, so hand them
         // out now, FIFO, to the `diatrs` recipients (old
         // `take_head_diamonds` grouping).
-        let mut pays = std::mem::take(&mut table.diamonds);
-        table.dia_recorded.clear();
+        let mut pays = table.diamonds.clone();
         for (addr, count) in &table.diatrs {
             let segments = take_head_diamonds(&mut pays, *count)?;
             for (payer, dialist) in segments {
@@ -71,16 +70,25 @@ pub(crate) fn do_settlement(ledger: &mut dyn base::Ledger) -> Rerr {
         if !fast_sync && !pays.is_empty() {
             return Err(sys::errf!("diamonds settlement check failed"));
         }
-        table.diamonds = pays;
+    }
+    // A name is booked once. Recheck all FIFO segments against the same
+    // state, including self-delivery, before the first delivery writes.
+    if diamond_trs.len() > 1 || diamond_trs.first().is_some_and(|(from, to, _)| from == to) {
+        let form = crate::transfer::diamond_form(ledger)?;
+        let mut batch = DiamondBatch::default();
+        for (payer, recipient, names) in &diamond_trs {
+            batch.inspect(check_diamond_delivery(
+                ledger.layer(),
+                payer,
+                recipient,
+                names,
+                form,
+            ))?;
+        }
+        batch.finish()?;
     }
     for (payer, addr, dialist) in diamond_trs {
-        if payer == addr {
-            // Self-delivery: the diamonds already sit with the
-            // recipient, so there is nothing to move — but the payer
-            // must still own them, keeping every mid-tx movement on the
-            // revert path (old do_settlement self branch).
-            check_diamonds_ownership(ledger.layer(), &payer, &dialist)?;
-        } else {
+        if payer != addr {
             diamonds_transfer(ledger, &payer, &addr, &dialist)?;
         }
         if ledger.receipt_features().any(crate::receipt::TEX) {
