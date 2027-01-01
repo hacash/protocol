@@ -2,7 +2,7 @@
 
 use crate::receipt::EventData;
 use crate::transfer::diamonds_transfer;
-use base::corestate::{check_diamond_delivery, DiamondBatch};
+use base::corestate::{check_diamond_delivery_revertible, DiamondBatch};
 use base::{ExecFrom, ExecMode, TransferAsset};
 use field::{Address, DiamondName, DiamondNameListMax200};
 use sys::Rerr;
@@ -77,7 +77,7 @@ pub(crate) fn do_settlement(ledger: &mut dyn base::Ledger) -> Rerr {
         let form = crate::transfer::diamond_form(ledger)?;
         let mut batch = DiamondBatch::default();
         for (payer, recipient, names) in &diamond_trs {
-            batch.inspect(check_diamond_delivery(
+            batch.inspect(check_diamond_delivery_revertible(
                 ledger.layer(),
                 payer,
                 recipient,

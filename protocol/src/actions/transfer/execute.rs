@@ -13,19 +13,20 @@ use base::action::{
     AccountOperation, ActOut, ActionConf, ActionExec, ResolvedTransfer, TransferAsset,
     TransferIntent,
 };
-use base::corestate::{asset_transfer, hac_transfer, hacd_transfer, sat_transfer};
+use base::corestate::{
+    asset_transfer_revertible, hac_transfer_revertible, hacd_transfer, hacd_transfer_revertible,
+    sat_transfer_revertible,
+};
 use base::ledger::Ledger;
 
-/// Whether the named-diamond owned-list maintenance is active: the
-/// consensus-flag mask comes from the caller-passed params, the flag set
-/// from the injected env (old `exec/apply.rs::diamond_form`).
+/// Whether this store maintains the optional address-to-HACD index.
 pub fn diamond_form(ctx: &dyn Ledger) -> Ret<bool> {
     let params = ctx.params().get_shared::<ProtocolParams>()?;
     Ok(ctx.env().flags.0 & params.diamond_form_flag != 0)
 }
 
 /// Named diamonds transfer with the recipient guard + form flag resolved
-/// (old `exec/apply.rs::diamonds_transfer`). Shared with the TEX directed
+/// (old `exec/apply.rs::diamonds_transfer`). Used by the TEX directed
 /// cells and the settlement delivery.
 pub(crate) fn diamonds_transfer(
     ctx: &mut dyn Ledger,
@@ -52,16 +53,17 @@ fn exec_transfer<T: ActionConf>(
                 .env()
                 .protocol_rules
                 .skip_hac_self_transfer_balance_check;
-            hac_transfer(ctx.layer(), &from, &to, amount, skip_balance_check)?;
+            hac_transfer_revertible(ctx.layer(), &from, &to, amount, skip_balance_check)?;
         }
         TransferAsset::Sat(satoshi) => {
-            sat_transfer(ctx.layer(), &from, &to, satoshi)?;
+            sat_transfer_revertible(ctx.layer(), &from, &to, satoshi)?;
         }
         TransferAsset::Asset(asset) => {
-            asset_transfer(ctx.layer(), &from, &to, asset)?;
+            asset_transfer_revertible(ctx.layer(), &from, &to, asset)?;
         }
         TransferAsset::Diamond(list) => {
-            diamonds_transfer(ctx, &from, &to, list)?;
+            let form = diamond_form(ctx)?;
+            hacd_transfer_revertible(ctx.layer(), &from, &to, list, form)?;
         }
     }
     let transfer = ResolvedTransfer {

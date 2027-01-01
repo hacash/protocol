@@ -122,9 +122,7 @@ pub struct ProtocolParams {
     pub initial_fee_purity_floor: u64,
     /// Height-gated floor reductions (same unit).
     pub fee_purity_reductions: Vec<(u64, u64)>,
-    /// Consensus-flag MASK that enables named-diamond owned-list maintenance
-    /// (old `hacash_params::ProtocolParams::diamond_form_flag`, mainnet 1 =
-    /// bit 0). Diamond transfers consult `env.flags.0 & mask != 0`.
+    /// Mask for local address-to-HACD indexing. The node selects the bit once per store.
     pub diamond_form_flag: u64,
     /// Upper bound of the diamonds one `DiaPay` may commit (old
     /// `tex_diamond_pay_max`).

@@ -2,6 +2,14 @@
 //! or [`CoreState`] to see the typed records, then follow the asset operations.
 //! The keys and value encodings are shared with the original node.
 
+//!
+//! For debits, checks and transfers, the default entry points convert any
+//! rejection to a fault. Only `_revertible` variants may return a rejection
+//! to an AST caller or a batch that still needs to check other records.
+
+/// Local per-address HACD name index policy, fixed at state initialization.
+pub const DIAMOND_FORM_KEY: &[u8] = b"_consensus.diamond_form";
+
 mod read;
 mod write;
 pub use read::CoreStateRead;
@@ -15,15 +23,20 @@ mod totals;
 pub use reconciliation::HacReconciliation;
 
 pub use balances::{
-    asset_add, asset_check, asset_sub, asset_transfer, check_asset_issued, hac_add, hac_check,
-    hac_miner_credit, hac_protocol_burn, hac_sub, hac_transfer, sat_add, sat_check, sat_sub,
-    sat_transfer,
+    asset_add, asset_check, asset_check_revertible, asset_sub, asset_sub_revertible,
+    asset_transfer, asset_transfer_revertible, check_asset_issued, hac_add, hac_check,
+    hac_check_revertible, hac_miner_credit, hac_protocol_burn, hac_sub, hac_sub_revertible,
+    hac_transfer, hac_transfer_revertible, sat_add, sat_check, sat_check_revertible, sat_sub,
+    sat_sub_revertible, sat_transfer, sat_transfer_revertible,
 };
 pub use diamonds::{
-    check_diamond_delivery, check_diamond_owner, check_diamond_payment, check_diamond_status,
-    check_diamonds_ownership, diamond_owned_append, diamond_owned_move, diamond_owned_push_one,
-    hacd_add, hacd_move_one_diamond, hacd_sub, hacd_transfer, load_diamond, DiamondBatch,
-    DIAMOND_STATUS_NORMAL,
+    check_diamond_delivery, check_diamond_delivery_revertible, check_diamond_owner,
+    check_diamond_owner_revertible, check_diamond_payment, check_diamond_payment_revertible,
+    check_diamond_status, check_diamond_status_revertible, check_diamonds_ownership,
+    check_diamonds_ownership_revertible, diamond_owned_append, diamond_owned_move,
+    diamond_owned_push_one, hacd_add, hacd_move_one_diamond, hacd_move_one_diamond_revertible,
+    hacd_sub, hacd_sub_revertible, hacd_transfer, hacd_transfer_revertible, load_diamond,
+    DiamondBatch, DIAMOND_STATUS_NORMAL,
 };
 pub use keys::{
     asset_key, balance_key, base_total_key, diamond_key, diamond_name_key, diamond_owned_key,
@@ -64,7 +77,7 @@ pub fn blackhole_engulf(state: &mut CoreState, addr: &Address) -> Ret<bool> {
     if *addr != BLACKHOLE_ADDR {
         return Ok(false);
     }
-    state.balance_set(addr, &Balance::default());
+    state.balance_set(addr, &Balance::default())?;
     if state.diamond_owned_exist(addr)? {
         state.diamond_owned_del(addr);
     }

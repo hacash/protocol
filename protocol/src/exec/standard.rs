@@ -84,6 +84,19 @@ fn execute_standard_inner<A: ActionDispatch>(
     tx_index: Option<usize>,
     trusted_body: bool,
 ) -> Rerr {
+    // Only an enclosing AST may recover a rejection. No such scope remains
+    // at the transaction boundary, including finalization and trusted replay.
+    execute_standard_steps(input, session, rules, tx_index, trusted_body)
+        .map_err(sys::Error::into_fault)
+}
+
+fn execute_standard_steps<A: ActionDispatch>(
+    input: StandardTxInput<'_, A>,
+    session: &mut ExecSession<'_, A::TxExt>,
+    rules: &dyn TxRules,
+    tx_index: Option<usize>,
+    trusted_body: bool,
+) -> Rerr {
     let tx = match &input {
         StandardTxInput::Bare(tx) => tx,
         StandardTxInput::Sealed(view) => view.tx(),

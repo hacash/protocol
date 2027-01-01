@@ -23,7 +23,12 @@ impl ChainAllow {
         ChainAllow { chains }
     }
 
-    pub(super) fn check_chain_id(&self, cid: u32) -> Rerr {
+    fn check_chain_id(&self, cid: u32) -> Rerr {
+        self.check_chain_id_revertible(cid)
+            .map_err(sys::Error::into_fault)
+    }
+
+    pub(super) fn check_chain_id_revertible(&self, cid: u32) -> Rerr {
         if self.chains.as_list().is_empty() {
             return Err(sys::errf!("ChainAllow requires at least one chain id"));
         }
@@ -35,8 +40,6 @@ impl ChainAllow {
                 .map(|id| id.uint().to_string())
                 .collect::<Vec<_>>()
                 .join(",");
-            // Old body was a REVERT: an AST child failure stays swallowable
-            // by an enclosing Select.
             return Err(sys::revertf!(
                 "transaction must belong to chains {} but on chain {}",
                 cids,

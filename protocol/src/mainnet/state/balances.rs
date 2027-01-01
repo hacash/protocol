@@ -9,14 +9,8 @@ use sys::Ret;
 /// Convenience: write a balance record carrying ONLY the `hacash` segment
 /// (genesis rows and test setups; the consensus paths use
 /// [`balance_hac_add`] and `base::corestate::hac_sub`).
-pub fn balance_hac_set(layer: &mut dyn StateLayer, addr: &Address, hac: &field::Amount) {
-    CoreState::wrap(layer).balance_set(
-        addr,
-        &Balance {
-            hacash: hac.clone(),
-            ..Default::default()
-        },
-    );
+pub fn balance_hac_set(layer: &mut dyn StateLayer, addr: &Address, hac: &field::Amount) -> Ret<()> {
+    CoreState::wrap(layer).balance_set(addr, &Balance::hac(hac.clone()))
 }
 
 /// Credit HAC (old `hac_add` balance leg): a positive amount onto the
@@ -53,11 +47,7 @@ pub fn with_mint_total<R>(
     Ok(result)
 }
 
-/// Debit HAC from an address through the executing ledger (old
-/// `base::hac_sub`): the amount must be positive and sufficient; an
-/// insufficient balance is a REVERT (old `revertf!` semantics — an
-/// `AstSelect` may skip the candidate). Writes the composite record at
-/// `0x0B ‖ address` (BYTE-EXACT mainnet layout).
+/// Channel funding requires a positive amount and sufficient HAC.
 #[cfg(feature = "execute")]
 pub(crate) fn hac_sub(
     ctx: &mut dyn base::ledger::Ledger,

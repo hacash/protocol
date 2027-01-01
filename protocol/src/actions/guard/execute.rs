@@ -35,7 +35,7 @@ impl ActionExec for Blob {
 
 impl ActionExec for ChainAllow {
     fn execute(&self, ctx: &mut dyn Ledger) -> Ret<ActOut> {
-        self.check_chain_id(ctx.env().chain_id)?;
+        self.check_chain_id_revertible(ctx.env().chain_id)?;
         Ok(guard_out(self))
     }
 }

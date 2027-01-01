@@ -3,7 +3,7 @@
 use crate::mainnet::params::InscriptionRules;
 use crate::mainnet::state::{with_mint_total, MintState};
 use base::corestate::{
-    check_diamond_owner, load_diamond, total_add_amount_238, total_add_u8, DiamondBatch,
+    check_diamond_owner_revertible, load_diamond, total_add_amount_238, total_add_u8, DiamondBatch,
 };
 use field::{Amount, BytesW1, DiamondInscript, DiamondName, DiamondSto, Uint1};
 use sys::{Rerr, Ret};
@@ -62,7 +62,7 @@ pub(super) fn prepare_inscriptions(
         else {
             continue;
         };
-        batch.inspect(check_diamond_owner(&item, owner, name))?;
+        batch.inspect(check_diamond_owner_revertible(&item, owner, name))?;
         let average = load_diamond_average_bid_burn_mei(state, name)?;
         cost = cost.add_mode_u64(&prepare(name, &mut item, average)?)?;
         prepared.push(item);

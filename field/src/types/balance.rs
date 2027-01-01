@@ -34,11 +34,12 @@ impl Encode for Balance {
 
 impl<C: Copy> Decode<C> for Balance {
     fn validate(&self, _ctx: C) -> sys::Ret<()> {
-        Ok(())
+        Self::check_hac_amount(&self.hacash)
     }
     fn decode(buf: &[u8], _ctx: C) -> Ret<(Self, usize)> {
         let mut r = Reader::new(buf, ());
         let hacash: Amount = r.read()?;
+        Self::check_hac_amount(&hacash)?;
         // Canonical zero SAT, zero diamonds and an empty asset list. An
         // embedded balance with trailing fields still uses the normal reader.
         if buf[r.used()..] == [0, 0, 0] {
@@ -63,6 +64,14 @@ impl<C: Copy> Decode<C> for Balance {
 }
 
 impl Balance {
+    /// Amounts are signed, but an account cannot hold negative HAC.
+    pub fn check_hac_amount(hacash: &Amount) -> Ret<()> {
+        if hacash.is_negative() {
+            return errf!("balance hacash cannot be negative");
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_assets(assets: &AssetAmtW1) -> Ret<()> {
         Self::check_asset_list(assets, |item| item.clone().checked().map(|_| ()))
     }
@@ -86,6 +95,7 @@ impl Balance {
     }
 
     pub fn checked(self) -> Ret<Self> {
+        Self::check_hac_amount(&self.hacash)?;
         Self::check_assets(&self.assets).map(|()| self)
     }
 

@@ -62,13 +62,18 @@ pub use runtime::{with_exec_from, Dispatcher, ExecFromGuard};
 
 // Operations over the persisted mainnet key space.
 pub use corestate::{
-    asset_add, asset_check, asset_sub, asset_transfer, blackhole_engulf, check_diamond_status,
-    check_diamonds_ownership, diamond_owned_append, diamond_owned_move, diamond_owned_push_one,
-    hac_add, hac_check, hac_sub, hac_transfer, hacd_add, hacd_move_one_diamond, hacd_sub,
-    hacd_transfer, numeric_state_empty_key, numeric_state_key, numeric_state_prefix, read_typed,
-    sat_add, sat_check, sat_sub, sat_transfer, total_add_amount_238, total_add_diamond_number,
-    total_add_u12, total_add_u8, total_sub_u12, total_sub_u8, with_base_total, BaseTotal,
-    ContractTotals, CoreState, CoreStateRead, BLACKHOLE_ADDR, DIAMOND_STATUS_NORMAL,
+    asset_add, asset_check, asset_check_revertible, asset_sub, asset_sub_revertible,
+    asset_transfer, asset_transfer_revertible, blackhole_engulf, check_diamond_status,
+    check_diamond_status_revertible, check_diamonds_ownership, check_diamonds_ownership_revertible,
+    diamond_owned_append, diamond_owned_move, diamond_owned_push_one, hac_add, hac_check,
+    hac_check_revertible, hac_sub, hac_sub_revertible, hac_transfer, hac_transfer_revertible,
+    hacd_add, hacd_move_one_diamond, hacd_move_one_diamond_revertible, hacd_sub,
+    hacd_sub_revertible, hacd_transfer, hacd_transfer_revertible, numeric_state_empty_key,
+    numeric_state_key, numeric_state_prefix, read_typed, sat_add, sat_check, sat_check_revertible,
+    sat_sub, sat_sub_revertible, sat_transfer, sat_transfer_revertible, total_add_amount_238,
+    total_add_diamond_number, total_add_u12, total_add_u8, total_sub_u12, total_sub_u8,
+    with_base_total, BaseTotal, ContractTotals, CoreState, CoreStateRead, BLACKHOLE_ADDR,
+    DIAMOND_STATUS_NORMAL,
 };
 
 pub use chain_policy::{AddressPolicy, ChainPolicy, Cursor, DecodeContext, Signer, SignerPolicy};

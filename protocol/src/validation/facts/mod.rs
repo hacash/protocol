@@ -18,7 +18,7 @@ pub fn check_chain_authorization<A: base::action::ActionConf>(
         .iter()
         .filter_map(|action| action.chain_id_guard(chain_id))
     {
-        result?;
+        result.map_err(sys::Error::into_fault)?;
         has_chain_allow = true;
     }
     if !has_chain_allow {

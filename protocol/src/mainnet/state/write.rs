@@ -96,8 +96,8 @@ impl<'a> MintState<'a> {
         CoreState::wrap(&mut *self.0).latest_diamond_del();
     }
 
-    pub fn balance_set(&mut self, addr: &Address, v: &Balance) {
-        CoreState::wrap(&mut *self.0).balance_set(addr, v);
+    pub fn balance_set(&mut self, addr: &Address, v: &Balance) -> Ret<()> {
+        CoreState::wrap(&mut *self.0).balance_set(addr, v)
     }
 
     pub fn balance_del(&mut self, addr: &Address) {

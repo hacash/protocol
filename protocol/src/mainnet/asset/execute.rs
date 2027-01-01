@@ -113,7 +113,7 @@ fn execute_asset_create(
     .checked()?;
     let mut balance = state.read().balance(issuer)?.unwrap_or_default();
     balance.asset_set(asset_obj)?;
-    state.balance_set(issuer, &balance);
+    state.balance_set(issuer, &balance)?;
     Ok(())
 }
 

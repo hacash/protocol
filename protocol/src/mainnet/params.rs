@@ -3,10 +3,6 @@ use sys::Ret;
 
 use base::params::ParamSection;
 
-/// Legacy bit retained in the chain flag set. Mint and transfer both use
-/// the configured ProtocolParams::diamond_form_flag mask for the owned form.
-pub const UPGRADE_DIAMOND_FORM: u8 = 1;
-
 /// HACD inscription rules (section `"mint.inscription_rules"`; old
 /// `hacash_params::MintRules.inscription`). All exec-side windows in one
 /// caller-passed record — the exec path never falls back to mainnet

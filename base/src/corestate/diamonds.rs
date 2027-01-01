@@ -30,7 +30,7 @@ pub fn hacd_add(
     let next = DiamondNumber::from_checked(sum)
         .ok_or_else(|| sys::Error::fault("diamond add overflow"))?;
     balance.diamond = DiamondNumberAuto::from_diamond(&next);
-    state.balance_set(addr, &balance);
+    state.balance_set(addr, &balance)?;
     if blackhole_engulf(&mut state, addr)? {
         total_record_blackhole_hacd(&mut state)?;
     }
@@ -38,6 +38,14 @@ pub fn hacd_add(
 }
 
 pub fn hacd_sub(
+    layer: &mut dyn StateLayer,
+    addr: &Address,
+    hacd: &DiamondNumber,
+) -> Ret<DiamondNumber> {
+    hacd_sub_revertible(layer, addr, hacd).map_err(sys::Error::into_fault)
+}
+
+pub fn hacd_sub_revertible(
     layer: &mut dyn StateLayer,
     addr: &Address,
     hacd: &DiamondNumber,
@@ -56,7 +64,7 @@ pub fn hacd_sub(
     }
     let next = DiamondNumber::from(old.uint() - hacd.uint());
     balance.diamond = DiamondNumberAuto::from_diamond(&next);
-    state.balance_set(addr, &balance);
+    state.balance_set(addr, &balance)?;
     Ok(next)
 }
 
@@ -69,7 +77,7 @@ fn check_move_endpoints(layer: &dyn StateLayer, from: &Address, to: &Address) ->
     Ok(())
 }
 
-/// A valid, unminted name is unavailable. A mint record without a
+/// An unminted name is a not-found fault. A mint record without a
 /// corresponding primary record is a state inconsistency.
 pub fn load_diamond(layer: &dyn StateRead, name: &DiamondName) -> Ret<DiamondSto> {
     DiamondName::check_bytes(name.as_ref())?;
@@ -81,7 +89,11 @@ pub fn load_diamond(layer: &dyn StateRead, name: &DiamondName) -> Ret<DiamondSto
                 name.to_readable()
             ));
         }
-        return Err(revertf!("diamond status {} not found", name.to_readable()));
+        return Err(sys::errfc!(
+            sys::codes::NOT_FOUND,
+            "diamond status {} not found",
+            name.to_readable()
+        ));
     };
     // There is currently no defined mortgage or other lock code.
     if item.status != DIAMOND_STATUS_NORMAL {
@@ -95,6 +107,14 @@ pub fn load_diamond(layer: &dyn StateRead, name: &DiamondName) -> Ret<DiamondSto
 }
 
 pub fn check_diamond_owner(item: &DiamondSto, owner: &Address, name: &DiamondName) -> Ret<()> {
+    check_diamond_owner_revertible(item, owner, name).map_err(sys::Error::into_fault)
+}
+
+pub fn check_diamond_owner_revertible(
+    item: &DiamondSto,
+    owner: &Address,
+    name: &DiamondName,
+) -> Ret<()> {
     if item.address != *owner {
         return Err(revertf!(
             "diamond {} does not belong to address {}",
@@ -105,8 +125,8 @@ pub fn check_diamond_owner(item: &DiamondSto, owner: &Address, name: &DiamondNam
     Ok(())
 }
 
-/// Defer only business rejections during a read-only batch inspection.
-/// An independent hard error must be visible whichever name was listed first.
+/// Keep inspecting after a missing name so storage and consistency errors
+/// remain visible. A missing name takes priority over an ownership revert.
 #[derive(Default)]
 #[must_use]
 pub struct DiamondBatch {
@@ -121,11 +141,22 @@ impl DiamondBatch {
                 self.rejection.get_or_insert(error);
                 Ok(None)
             }
+            Err(error) if error.is(sys::codes::NOT_FOUND) && !error.is_fatal() => {
+                if self.rejection.as_ref().is_none_or(sys::Error::is_revert) {
+                    self.rejection = Some(error);
+                }
+                Ok(None)
+            }
             Err(error) => Err(error),
         }
     }
 
+    /// Preserve inspection priority, then harden the selected error for top-level uses.
     pub fn finish(self) -> Ret<()> {
+        self.finish_revertible().map_err(sys::Error::into_fault)
+    }
+
+    pub fn finish_revertible(self) -> Ret<()> {
         self.rejection.map_or(Ok(()), Err)
     }
 }
@@ -135,9 +166,17 @@ pub fn check_diamond_status(
     addr_from: &Address,
     hacd_name: &DiamondName,
 ) -> Ret<DiamondSto> {
+    check_diamond_status_revertible(layer, addr_from, hacd_name).map_err(sys::Error::into_fault)
+}
+
+pub fn check_diamond_status_revertible(
+    layer: &mut dyn StateLayer,
+    addr_from: &Address,
+    hacd_name: &DiamondName,
+) -> Ret<DiamondSto> {
     check_supported_address(layer.decode_context(), addr_from)?;
     let item = load_diamond(layer, hacd_name)?;
-    check_diamond_owner(&item, addr_from, hacd_name)?;
+    check_diamond_owner_revertible(&item, addr_from, hacd_name)?;
     Ok(item)
 }
 
@@ -151,7 +190,7 @@ fn inspect_payment(
     for name in names {
         let item = batch.inspect(load_diamond(layer, name))?;
         if let Some(item) = &item {
-            batch.inspect(check_diamond_owner(item, owner, name))?;
+            batch.inspect(check_diamond_owner_revertible(item, owner, name))?;
         }
         records.push(item);
     }
@@ -225,13 +264,30 @@ pub fn check_diamonds_ownership(
     owner: &Address,
     diamonds: &DiamondNameListMax200,
 ) -> Ret<()> {
+    check_diamonds_ownership_revertible(layer, owner, diamonds).map_err(sys::Error::into_fault)
+}
+
+pub fn check_diamonds_ownership_revertible(
+    layer: &mut dyn StateLayer,
+    owner: &Address,
+    diamonds: &DiamondNameListMax200,
+) -> Ret<()> {
     diamonds.check()?;
     check_supported_address(layer.decode_context(), owner)?;
     let (batch, _) = inspect_payment(layer, owner, diamonds.as_list())?;
-    batch.finish()
+    batch.finish_revertible()
 }
 
 pub fn check_diamond_payment(
+    layer: &mut dyn StateLayer,
+    owner: &Address,
+    diamonds: &DiamondNameListMax200,
+    form: bool,
+) -> Ret<()> {
+    check_diamond_payment_revertible(layer, owner, diamonds, form).map_err(sys::Error::into_fault)
+}
+
+pub fn check_diamond_payment_revertible(
     layer: &mut dyn StateLayer,
     owner: &Address,
     diamonds: &DiamondNameListMax200,
@@ -242,7 +298,7 @@ pub fn check_diamond_payment(
     let names = diamonds.as_list();
     let (batch, records) = inspect_payment(layer, owner, names)?;
     DiamondAccount::read(&CoreState::wrap(layer), owner, names, &records, form)?;
-    batch.finish()
+    batch.finish_revertible()
 }
 
 /// TEX may split a single payment into multiple FIFO segments. The
@@ -254,13 +310,24 @@ pub fn check_diamond_delivery(
     diamonds: &DiamondNameListMax200,
     form: bool,
 ) -> Ret<()> {
-    if from == to {
-        return check_diamond_payment(layer, from, diamonds, form);
-    }
-    inspect_transfer(layer, from, to, diamonds, form).map(|_| ())
+    check_diamond_delivery_revertible(layer, from, to, diamonds, form)
+        .map_err(sys::Error::into_fault)
 }
 
-fn inspect_transfer(
+pub fn check_diamond_delivery_revertible(
+    layer: &mut dyn StateLayer,
+    from: &Address,
+    to: &Address,
+    diamonds: &DiamondNameListMax200,
+    form: bool,
+) -> Ret<()> {
+    if from == to {
+        return check_diamond_payment_revertible(layer, from, diamonds, form);
+    }
+    inspect_transfer_revertible(layer, from, to, diamonds, form).map(|_| ())
+}
+
+fn inspect_transfer_revertible(
     layer: &mut dyn StateLayer,
     from: &Address,
     to: &Address,
@@ -280,7 +347,7 @@ fn inspect_transfer(
     let state = CoreState::wrap(layer);
     let mut payer = DiamondAccount::read(&state, from, names, &records, diamond_form)?;
     let mut recipient = DiamondAccount::read(&state, to, names, &records, diamond_form)?;
-    batch.finish()?;
+    batch.finish_revertible()?;
 
     let records = records
         .into_iter()
@@ -300,8 +367,19 @@ pub fn hacd_transfer(
     diamonds: &DiamondNameListMax200,
     diamond_form: bool,
 ) -> Ret<Vec<u8>> {
+    hacd_transfer_revertible(layer, from, to, diamonds, diamond_form)
+        .map_err(sys::Error::into_fault)
+}
+
+pub fn hacd_transfer_revertible(
+    layer: &mut dyn StateLayer,
+    from: &Address,
+    to: &Address,
+    diamonds: &DiamondNameListMax200,
+    diamond_form: bool,
+) -> Ret<Vec<u8>> {
     let (records, mut payer, mut recipient) =
-        inspect_transfer(layer, from, to, diamonds, diamond_form)?;
+        inspect_transfer_revertible(layer, from, to, diamonds, diamond_form)?;
     if let Some(index) = &mut payer.owned {
         index.remove(diamonds)?;
     }
@@ -315,8 +393,8 @@ pub fn hacd_transfer(
     }
     payer.write_index(&mut state, from);
     recipient.write_index(&mut state, to);
-    state.balance_set(from, &payer.balance);
-    state.balance_set(to, &recipient.balance);
+    state.balance_set(from, &payer.balance)?;
+    state.balance_set(to, &recipient.balance)?;
     Ok(vec![])
 }
 
@@ -326,8 +404,18 @@ pub fn hacd_move_one_diamond(
     addr_to: &Address,
     hacd_name: &DiamondName,
 ) -> Ret<()> {
+    hacd_move_one_diamond_revertible(layer, addr_from, addr_to, hacd_name)
+        .map_err(sys::Error::into_fault)
+}
+
+pub fn hacd_move_one_diamond_revertible(
+    layer: &mut dyn StateLayer,
+    addr_from: &Address,
+    addr_to: &Address,
+    hacd_name: &DiamondName,
+) -> Ret<()> {
     check_move_endpoints(layer, addr_from, addr_to)?;
-    let mut item = check_diamond_status(layer, addr_from, hacd_name)?;
+    let mut item = check_diamond_status_revertible(layer, addr_from, hacd_name)?;
     item.address = *addr_to;
     CoreState::wrap(layer).diamond_set(hacd_name, &item);
     Ok(())

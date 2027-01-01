@@ -80,8 +80,10 @@ impl<'a> CoreState<'a> {
         self.get_value(&balance_key(addr))
     }
 
-    pub fn balance_set(&mut self, addr: &Address, v: &Balance) {
+    pub fn balance_set(&mut self, addr: &Address, v: &Balance) -> Ret<()> {
+        Balance::check_hac_amount(&v.hacash)?;
         self.0.set(&balance_key(addr), v.encode());
+        Ok(())
     }
 
     pub fn balance_del(&mut self, addr: &Address) {

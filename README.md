@@ -26,6 +26,10 @@ The protocol `field::FieldCodec` includes layout metadata by default. The basic 
 
 Use `sys::errc` or `sys::errfc!` from [protocol/sys](sys/src/error.rs) for protocol and generic errors. Reconstruct numeric protocol diagnostics with `sys::error::from_parts` or `sys::error::fault_origin`. The shared `Error::class()` and `Error::is()` work across crate boundaries. The low-level `Error::from_parts` and `Error::from_class` only know generic origins. Use `sys::error::from_class` when migrating a domain string. Parameter-table and registry errors are owned by the protocol catalog alongside ledger and execution failures. The `accounts` feature enables signing by default. Turning it off retains the error catalog without account operations.
 
+An [AST scope](base/src/action_runtime.rs) can catch a `Revert` after rolling back its child. The [standard transaction boundary](protocol/src/exec/standard.rs) converts every uncaught `Revert` to `Fault`, including failures during finalization and trusted replay. The conversion preserves the diagnostic code, origin and message.
+
+Stored [balances](field/src/types/balance.rs) require nonnegative HAC. The typed ledger setter returns an error before writing a negative balance. Reading a negative balance from storage raises a fatal `STATE_DECODE_FAILED`. Ordinary insufficient funds can still trigger an AST fallback.
+
 ## Address policy boundaries
 
 [Field codecs](field/src/lib.rs) ask only whether a version is admitted. Use `AddressPolicy::new(bits)` and its context to read addresses, including nested binary and JSON fields. Versions 20 and above are reserved for wire markers. Passing validation grants no authority.
